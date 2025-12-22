@@ -11,9 +11,9 @@ from .model import QNetwork
 from .replay_buffer import ReplayBuffer
 
 
-BUFFER_SIZE = 10000         # replay buffer size
-BATCH_SIZE = 32            # minibatch size
-GAMMA = 0.995 #1.00              # discount factor
+BUFFER_SIZE = 100000      # replay buffer size
+BATCH_SIZE = 128          # minibatch size
+GAMMA = 0.995 #1.00       # discount factor
 TAU = 5e-3                # for soft update of target parameters
 LR = 1e-4                 # learning rate
 CLIP_GRAD_NORM_VALUE = 5  # value of gradient to clip while training
@@ -111,6 +111,7 @@ class DQNAgent():
         self.espisode_t_step = 0
         self.states = deque(maxlen=self.nstep)
         self.edge_features = deque(maxlen=self.nstep)
+        self.edge_status = deque(maxlen=self.nstep)
         self.actions = deque(maxlen=self.nstep)
         self.rewards = deque(maxlen=self.nstep)
         self.sum_rewards = 0
@@ -130,7 +131,7 @@ class DQNAgent():
         self.edges_ij = torch.as_tensor(self.valid_edges, dtype=torch.long, device=device)
 
     @torch.no_grad()
-    def act(self, state, edge_feature, eps=0.0):
+    def act(self, state, edge_feature, edge_status, eps=0.0):
         """
         Returns an int in [0..E], where E is the no-op.
         """
@@ -138,20 +139,22 @@ class DQNAgent():
         ef_t    = torch.from_numpy(edge_feature).unsqueeze(0).float().to(device)
 
         # Q over valid edges + no-op: (E+1,)
-        q = self.qnetwork_local(state_t, ef_t, self.edges_ij).squeeze(0)
+        q = self.qnetwork_local(state_t, ef_t, self.edges_ij, edge_status=edge_status).squeeze(0)
 
         if random.random() < eps:
-            # simple epsilon-greedy over E+1 actions
+            if eps > 0.5:
+                if random.random() < 0.1:
+                    return self.E  # noop
             return int(np.random.randint(self.E + 1))
         else:
             return int(torch.argmax(q).item())
 
-    def step(self, state, edge_feature, action, reward, next_state, next_edge_feature, done):
+    def step(self, state, edge_feature, edge_status, action, reward, next_state, next_edge_feature, next_edge_status, done):
         self.espisode_t_step += 1
         self.global_t_step += 1
         if not self.use_nstep:
             # Save experience in replay memory
-            self.memory.add(state, edge_feature, action, reward, next_state, next_edge_feature, done)
+            self.memory.add(state, edge_feature, edge_status, action, reward, next_state, next_edge_feature, next_edge_status, done)
             if len(self.memory) >= self.memory.batch_size \
                     and self.global_t_step % self.update_params_each == 0 \
                     and self.global_t_step >= self.warmup_steps:
@@ -164,6 +167,7 @@ class DQNAgent():
             self.edge_features.append(edge_feature)
             self.actions.append(action)
             self.rewards.append(reward)
+            self.edge_status.append(edge_status)
 
             if len(self.rewards) <= self.nstep:
                 self.sum_rewards += reward * (self.gamma ** (len(self.rewards)-1))
@@ -178,15 +182,18 @@ class DQNAgent():
                 oldest_state = self.states[0]
                 oldest_edge_feature = self.edge_features[0]
                 oldest_action = self.actions[0]
+                oldest_edge_status = self.edge_status[0]
 
                 # Save experience in replay memory
                 self.memory.add(
                     oldest_state,
                     oldest_edge_feature,
+                    oldest_edge_status,
                     oldest_action,
                     self.sum_rewards,
                     next_state,
                     next_edge_feature,
+                    next_edge_status,
                     done
                 )
 
@@ -198,22 +205,22 @@ class DQNAgent():
                 self.learn(experiences)
 
     def learn(self, experiences):
-        states, edge_features, actions, rewards, next_states, next_edge_features, dones = experiences
+        states, edge_features, edge_status, actions, rewards, next_states, next_edge_features, next_edge_status, dones = experiences
 
         actions   = actions.view(-1)                           # (B,)
         B         = actions.size(0)
         batch_idx = torch.arange(B, device=actions.device)
 
         # ---- Q(s,a) ----
-        q_pred    = self.qnetwork_local(states, edge_features, self.edges_ij)   # (B, E+1)
+        q_pred    = self.qnetwork_local(states, edge_features, self.edges_ij, edge_status)   # (B, E+1)
         q_expected = q_pred[batch_idx, actions].unsqueeze(1)                    # (B, 1)
 
         # ---- Targets ----
         with torch.no_grad():
-            target_q = self.qnetwork_target(next_states, next_edge_features, self.edges_ij)  # (B, E+1)
+            target_q = self.qnetwork_target(next_states, next_edge_features, self.edges_ij, next_edge_status)  # (B, E+1)
 
             if self.double_dqn:
-                local_q  = self.qnetwork_local(next_states, next_edge_features, self.edges_ij)  # (B, E+1)
+                local_q  = self.qnetwork_local(next_states, next_edge_features, self.edges_ij, next_edge_status)  # (B, E+1)
                 a_star   = local_q.argmax(dim=1)                                                # (B,)
                 q_t_next = target_q[batch_idx, a_star].unsqueeze(1)                             # (B,1)
             else:

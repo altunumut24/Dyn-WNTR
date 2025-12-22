@@ -1,6 +1,7 @@
 from collections import OrderedDict, namedtuple
 import copy
 from email.mime import base
+import os
 import random
 import sys
 import math
@@ -8,17 +9,13 @@ import numpy as np
 import torch
 
 sys.path.append("../..")
-#from modules.agents.dqn_agent import DQNAgent
-#from wntr.sim.interactive_network_simulator import InteractiveWNTRSimulator
-#from wntr.network.model import WaterNetworkModel
-#from wntr.network.elements import LinkStatus, Junction
 from modules.rl.agents.dqn_agent import DQNAgent
 from wntr.sim.interactive_network_simulator import InteractiveWNTRSimulator
 from wntr.network.model import WaterNetworkModel
 from wntr.network.elements import LinkStatus, Junction
 
 
-device = torch.device("cuda:0" if torch.cuda.is_available() else "cpu")
+device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 print(f"Using device: {device}")
 
 EnvInfo = namedtuple("EnvInfo", field_names=["observation", "reward", "done"])
@@ -79,12 +76,18 @@ class WDNEnv():
         self.demanding_nodes = []
         self.closed_links = 0
 
-        self.node_features = ['demand', 'diameter', 'elevation', 'has_diameter', 'has_elevation', 'has_level', 'has_max_level', 'has_min_level', 'has_overflow', 'has_setting', 'head', 'leak_area', 'leak_demand', 'leak_discharge_coeff', 'leak_status', 'level', 'max_level', 'min_level', 'node_type', 'overflow', 'pressure', 'setting']
+        self.node_features = ['demand', 'elevation', 'has_elevation', 'has_level', 'has_max_level', 'has_min_level', 'has_overflow', 'has_setting', 'head', 'leak_area', 'leak_demand', 'leak_discharge_coeff', 'leak_status', 'level', 'max_level', 'min_level', 'node_type', 'overflow', 'pressure', 'setting', 'satisfied_demand']        
         self.n_node_features = len(self.node_features) + 2 #one-hot for element_type (junction, reservoir, tank)
         self.edge_features = ['base_speed', 'diameter', 'flow', 'has_base_speed', 'has_diameter', 'has_headloss', 'has_roughness', 'has_setting', 'has_velocity', 'headloss', 'link_type', 'roughness', 'setting', 'status', 'velocity']
         self.n_edge_features = len(self.edge_features) + 2 #one-hot for element_type (pipe, valve, pump)
 
-        self.agent = DQNAgent(n_node_features=self.n_node_features, n_edge_features=self.n_edge_features, nstep=10, double_dqn=self.double_dqn, embedding_dim=64)
+        self.agent = DQNAgent(n_node_features=self.n_node_features, n_edge_features=self.n_edge_features, nstep=10, double_dqn=self.double_dqn, embedding_dim=128)
+
+        if os.path.exists('models_and_inps/STAR6.pth'):
+            print("Loading existing model from models_and_inps/STAR6.pth")
+            self.agent.load_model('models_and_inps/STAR6.pth')
+        else:
+            print("No checkpoint found, starting fresh training")
 
         unique_edges = sorted({(min(u, v), max(u, v)) for (u, v) in self.edge_map.keys()})
         self.agent.set_valid_edges(np.array(unique_edges, dtype=np.int64))
@@ -95,13 +98,6 @@ class WDNEnv():
         self.episode_count = -1
         self.step_count = 0
         self.episode_log_file = None
-
-        self.last_action = None
-
-        self.previous_state = {
-            "average_satisfaction": 1.0,
-            "total_leak": 0.0
-        }
 
         self.last_action = None
         self.retries = 0
@@ -116,24 +112,22 @@ class WDNEnv():
             raise e
         
         # --- node features matrix ---
-        node_feats = []
-        for name, feats in snap['nodes'].items():
-            i = self.node_idx[name]
+        node_feats = [None] * len(self.node_list)
+        for name in self.node_list:
+            feats = snap['nodes'][name]
             flat = []
             for f in self.node_features:
                 v = feats[f]
                 if isinstance(v, (list, tuple, np.ndarray)):
-                    # a one‐hot vector: extend with all its entries
                     flat.extend(v)
                 else:
-                    # a single scalar
                     flat.append(v)
-            node_feats.append(flat)
-
+            node_feats[self.node_idx[name]] = flat
         state = np.asarray(node_feats, dtype=np.float32)
 
         # --- edge features tensor ---
         edge_feats = []
+        edge_status = []
         for (i, j) in self.agent.valid_edges:
             link_name = self.edge_map.get((i, j), self.edge_map.get((j, i)))
             flat = []
@@ -143,18 +137,23 @@ class WDNEnv():
                     flat.extend(val)
                 else:
                     flat.append(val)
+                if f == 'status':
+                    edge_status.append(val)
             edge_feats.append(flat)
 
         edge_feats = np.asarray(edge_feats, dtype=np.float32)
+        edge_status = np.asarray(edge_status, dtype=np.float32)  # (E,)
+
         assert edge_feats.shape[0] == len(self.agent.valid_edges), f"edge_feats has {edge_feats.shape[0]} rows, valid_edges has {len(self.agent.valid_edges)}"
 
-        return state, edge_feats
+        return state, edge_feats, edge_status
 
-    def reset(self, global_timestep=60, duration=86400) -> tuple:
+    def reset(self, global_timestep=60, duration=43200) -> tuple:
         # initialize/reset the hydraulic sim
 
-        #assert self.simulation_file_path is not None, "Simulation file path must be provided"
         wn = copy.deepcopy(self.base_wn)
+        wn.options.hydraulic.demand_model = 'PDD'
+
 
         wn.add_pattern('constant', [1.0])  # add a constant pattern for demand
         wn.add_pattern('gaussian', [0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.0, 0.0, 0.0, 0.0])  # example pattern
@@ -175,13 +174,13 @@ class WDNEnv():
         self.episode_log_file = None
 
         #add 3 leaks and 5 demands to random nodes
-        #for _ in range(3):
-        #    node_name = random.choice(list(filter(lambda x: x not in self.leak_nodes, self.wn.junction_name_list)))
-        #    self.simulation.start_leak(node_name, leak_area=0.03)
-        #    print(f"@@@@ Added leak at {node_name} @@@", file=self.episode_log_file if self.episode_log_file else sys.stdout)
-        #    self.leak_nodes.append(node_name)
+        for _ in range(1):
+            node_name = random.choice(list(filter(lambda x: x not in self.leak_nodes, self.wn.junction_name_list)))
+            self.simulation.start_leak(node_name, leak_area=0.003)
+            print(f"@@@@ Added leak at {node_name} @@@", file=self.episode_log_file if self.episode_log_file else sys.stdout)
+            self.leak_nodes.append(node_name)
         
-        for _ in range(5):
+        for _ in range(3):
             node_name = random.choice(list(filter(lambda x: x not in self.leak_nodes and x not in self.demanding_nodes, self.wn.junction_name_list)))
             random_demand = 0.1 #random.uniform(0.1, 0.5)
             self.simulation.add_demand(node_name, base_demand=random_demand, name='constant', category='user_added')
@@ -190,11 +189,7 @@ class WDNEnv():
 
         # return initial (state, edge_features)
         self.wn = wn
-
-        self.previous_state = {
-            "average_satisfaction": 1.0,
-            "total_leak": 0.0
-        }
+        self.last_action = None
 
         self.simulation.step_sim()
         return self.get_observation()
@@ -213,7 +208,12 @@ class WDNEnv():
         #    import json
         #    json.dump(snap, f, indent=4)
 
-        total_leak = sum(n['leak_demand'] for n in snap['nodes'].values() if n['leak_status'] == 1)
+        #total_leak = sum(n['leak_demand'] for n in snap['nodes'].values() if n['leak_status'] == 1)
+        total_leak = 0.0
+        for name in self.wn.junction_name_list:
+            n = self.simulation._wn.get_node(name)
+            if getattr(n, 'leak_status', False):
+                total_leak += float(getattr(n, 'leak_demand', 0.0) or 0.0)
         satisfaction_nodes = [n['satisfied_demand'] for n in snap['nodes'].values() if n['expected_demand'] > 0.0001]
         if len(satisfaction_nodes) == 0:
             average_satisfaction = 1
@@ -236,20 +236,20 @@ class WDNEnv():
 
         action_penalty = 0
         if (total_leak > 0 or average_satisfaction < 0.95) and action == self.no_op_action:
-            action_penalty += 0.5
+            action_penalty += 0.1
         elif total_leak == 0 and average_satisfaction >= 0.95 and action != self.no_op_action:
-            action_penalty += 0.5
+            action_penalty += 0.1
 
-        improved_total_leak_reward = -1 if total_leak > self.previous_state["total_leak"] else 0 if total_leak == self.previous_state["total_leak"] else 1
-        improved_satisfaction_reward = -1 if average_satisfaction < self.previous_state["average_satisfaction"] else 0 if average_satisfaction == self.previous_state["average_satisfaction"] else 1
         
-        self.previous_state["total_leak"] = total_leak
-        self.previous_state["average_satisfaction"] = average_satisfaction
-
         average_satisfaction = (2 * average_satisfaction) - 1  # [-1, 1]
         leak_penalty = float(np.tanh(total_leak)) * 2
-        reward = -leak_penalty + float(average_satisfaction) - float(action_penalty) + float(improved_satisfaction_reward) + float(improved_total_leak_reward)
-        print(f"Reward ({reward}) = -({leak_penalty}) + ({average_satisfaction}) - ({action_penalty}) + ({improved_satisfaction_reward}) + ({improved_total_leak_reward})", file=self.episode_log_file if self.episode_log_file else sys.stdout)
+        fraction_closed = self.closed_links / len(self.agent.valid_edges) if len(self.agent.valid_edges) > 0 else 0.0
+
+        isolated_junctions, isolated_links = self.simulation._get_isolated_junctions_and_links()
+        fraction_wrongly_isolated_junctions = len(isolated_junctions - self.leak_nodes) / self.simulation._wn.num_nodes
+
+        reward = -leak_penalty + float(average_satisfaction) - float(action_penalty) - fraction_closed - fraction_wrongly_isolated_junctions
+        print(f"Reward ({reward}) = -(LP: {leak_penalty}) + (AS: {average_satisfaction}) - (AP: {action_penalty}) - (ClEd: {fraction_closed}) - (IsoJun{fraction_wrongly_isolated_junctions}) ", file=self.episode_log_file if self.episode_log_file else sys.stdout)
         return reward
 
     def add_random_event(self):
@@ -329,19 +329,19 @@ class WDNEnv():
                         self.closed_links += 1
                         print(f"Reverted last action: closed {link_name}", file=self.episode_log_file if self.episode_log_file else sys.stdout)
                     self.last_action = None
-                return EnvInfo(self.get_observation(), -10, False)  # retry the same action
+                return EnvInfo(self.get_observation(), -5, False)  # retry the same action
             else:
                 print(f"Exceeded maximum retries. Ending episode.", file=self.episode_log_file if self.episode_log_file else sys.stdout)
-                return EnvInfo(self.get_observation(), -10000, True)
+                return EnvInfo(self.get_observation(), -10, True)
         
         self.retries = 0
-        next_state, next_edge_feats = self.get_observation()
+        next_state, next_edge_feats, next_edge_status = self.get_observation()
         
 
         reward = self.calculate_reward(action)
         done = self.simulation.is_terminated()
         print(f"Next Step: Reward: {reward}, Done: {done}", file=self.episode_log_file if self.episode_log_file else sys.stdout)
-        return EnvInfo((next_state, next_edge_feats), reward, done)
+        return EnvInfo((next_state, next_edge_feats, next_edge_status), reward, done)
 
 
 '''

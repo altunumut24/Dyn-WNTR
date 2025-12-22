@@ -31,25 +31,22 @@ class QNetwork(nn.Module):
         else:
             self.q_layer = QLayer(embed_dim=embed_dim, bias=bias, normalize=normalize)
 
-    def forward(self, state, edge_features, edges_ij):
+    def forward(self, state, edge_features, edges_ij, edge_status=None):
         if state.dim() == 2:
             state = state.unsqueeze(0)
         if self.n_edge_features > 0 and edge_features.dim() == 2:
             edge_features = edge_features.unsqueeze(0)
 
-        #B, N = state.size(0), state.size(1)
-        #E = edges_ij.size(0)
-
-        # adj = state[:, :, self.n_node_features:(self.n_node_features + n_vertices)]
-        # edge_features = state[:, :, (self.n_node_features + n_vertices):]
-
         # calculate node embeddings        
         node_features_embeddings = self.node_features_embedding_layer(state)
         embeddings = node_features_embeddings
 
+        if edge_status is not None and not torch.is_tensor(edge_status):
+            edge_status = torch.as_tensor(edge_status, device=state.device, dtype=state.dtype)
+
         for _ in range(self.embedding_layers):
-            edge_features_embeddings = self.edge_features_embedding_layer(embeddings, edges_ij, edge_features)
-            embeddings = self.embedding_layer(embeddings, edges_ij, node_features_embeddings, edge_features_embeddings)
+            edge_features_embeddings = self.edge_features_embedding_layer(embeddings, edges_ij, edge_features, edge_status)
+            embeddings = self.embedding_layer(embeddings, edges_ij, node_features_embeddings, edge_features_embeddings, edge_status)
 
         # calculate \hat{Q} based on embeddings and given vertices
         if self.use_new_edge_q_layer:
@@ -79,7 +76,7 @@ class EdgeFeaturesEmbeddingLayer(nn.Module):
         self.theta3 = nn.Linear(embed_dim, embed_dim, bias=bias)
         self.theta4 = nn.Linear(n_edge_features, embed_dim, bias=bias)
 
-    def forward(self, embeddings, edges_ij, edge_features):
+    def forward(self, embeddings, edges_ij, edge_features, edge_status=None):
         """
         embeddings:    (B, N, D)
         edges_ij:      (E, 2) long tensor (canonical undirected edges)
@@ -87,12 +84,25 @@ class EdgeFeaturesEmbeddingLayer(nn.Module):
         returns:       (B, N, D) edge-driven contribution
         """
         B, N, D = embeddings.shape
-        E = edges_ij.size(0)
         u = edges_ij[:, 0]
         v = edges_ij[:, 1]
 
         # Project edge features then scatter-sum to endpoints
         x4 = F.leaky_relu(self.theta4(edge_features))      # (B, E, D)
+
+        if edge_status is None:
+            g = x4.new_ones((B, x4.size(1), 1))
+        else:
+            g = edge_status
+            if g.dim() == 1:            # (E,)
+                g = g.unsqueeze(0)      # (1,E)
+            if g.dim() == 2:            # (B,E)
+                g = g.unsqueeze(-1)     # (B,E,1)
+            if g.size(0) == 1 and B > 1:
+                g = g.expand(B, -1, -1) # broadcast across batch
+            g = g.to(dtype=x4.dtype, device=x4.device)
+
+        x4 = x4 * g  # gate edge messages
 
         msg = embeddings.new_zeros(B, N, D)
         msg.index_add_(1, u, x4)                           # add to node u
@@ -106,23 +116,43 @@ class EmbeddingLayer(nn.Module):
         self.theta1 = nn.Linear(n_node_features, embed_dim, bias=bias)
         self.theta2 = nn.Linear(embed_dim, embed_dim, bias=bias)
 
-    def forward(self, prev_embeddings, edges_ij, node_features_embeddings, edge_features_embeddings):
+    def forward(self, prev_embeddings, edges_ij, node_features_embeddings, edge_features_embeddings, edge_status=None):
         """
         prev_embeddings:         (B, N, D)
         edges_ij:                (E, 2)
         node_features_embeddings:(B, N, D)  [your theta1(node_feats)]
         edge_features_embeddings:(B, N, D)  [from EdgeFeaturesEmbeddingLayer]
+        edge_status:             None or (E,), (B,E) or (B,E,1) in [0,1]
+
         """
         B, N, D = prev_embeddings.shape
         u = edges_ij[:, 0]
         v = edges_ij[:, 1]
 
-        # neighbor sum of node embeddings (two-way since undirected)
-        nbr = prev_embeddings.new_zeros(B, N, D)
-        nbr.index_add_(1, u, prev_embeddings[:, v, :])     # j -> i
-        nbr.index_add_(1, v, prev_embeddings[:, u, :])     # i -> j
-        x2 = self.theta2(nbr)
+        if edge_status is None:
+            g = prev_embeddings.new_ones((B, u.size(0), 1))
+        else:
+            g = edge_status
+            if g.dim() == 1:            # (E,)
+                g = g.unsqueeze(0)      # (1,E)
+            if g.dim() == 2:            # (B,E)
+                g = g.unsqueeze(-1)     # (B,E,1)
+            if g.size(0) == 1 and B > 1:
+                g = g.expand(B, -1, -1)
+            g = g.to(dtype=prev_embeddings.dtype, device=prev_embeddings.device)
 
+        # neighbor sum of node embeddings (two-way since undirected)
+        #nbr = prev_embeddings.new_zeros(B, N, D)
+        #nbr.index_add_(1, u, prev_embeddings[:, v, :])     # j -> i
+        #nbr.index_add_(1, v, prev_embeddings[:, u, :])     # i -> j
+
+        nbr = prev_embeddings.new_zeros(B, N, D)
+        h_u = prev_embeddings[:, u, :] * g               # (B,E,D)
+        h_v = prev_embeddings[:, v, :] * g               # (B,E,D)
+        nbr.index_add_(1, v, h_u)     # u -> v
+        nbr.index_add_(1, u, h_v)     # v -> u
+
+        x2 = self.theta2(nbr)
         ret = F.leaky_relu(node_features_embeddings + x2 + edge_features_embeddings)
         return ret
 
@@ -155,6 +185,12 @@ class EdgeQLayer(nn.Module):
         edge_q = self.theta5(feats).squeeze(-1)                       # (B,E)
         noop_q = self.noop(g)                                         # (B,1)
         return torch.cat([edge_q, noop_q], dim=1)                     # (B,E+1)
+
+
+
+
+
+
 
 class QLayer(nn.Module):
     """
@@ -236,9 +272,6 @@ class QLayer(nn.Module):
         # print(f"{out.shape=}")
         
         return out        
-
-
-
 
 class OldEmbeddingLayer(nn.Module):
     """

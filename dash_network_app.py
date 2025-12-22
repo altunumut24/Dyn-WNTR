@@ -21,43 +21,55 @@ Architecture overview:
 6. Results visualization and analysis
 """
 
-from sympy import comp
 import dash
-from dash import dcc, html, Input, Output, State, callback, ALL, MATCH, ctx, no_update, Patch
+from dash import dcc, html, Input, Output, State, ALL, MATCH, ctx, no_update
 import dash_bootstrap_components as dbc
 import plotly.graph_objects as go
 import time
 import datetime
-import json
-import uuid
 import os
 import tempfile
 import base64
 import copy
 import numpy as np
-from typing import Dict, Any, List, Optional
-import pandas as pd
+import json
 
-# Import our modularized components
-from modules.config import INP_FILE, SIMULATION_DURATION_SECONDS, HYDRAULIC_TIMESTEP_SECONDS
+import torch
+
+from modules.config import INP_FILE
+from modules.dash_ui_components import (
+    create_event_configuration_modal,
+    create_element_properties_display,
+    create_event_configuration_form,
+    create_simulation_status_display,
+    create_professional_event_history,
+)
 from modules.simulation import (
-    load_network_model, apply_event_to_simulator, run_simulation_step,
-    load_events_from_json, collect_simulation_data, 
-    initialize_simulation_data, reset_simulation_state
+    load_network_model,
+    apply_event_to_simulator,
+    run_simulation_step,
+    collect_simulation_data,
+    initialize_simulation_data,
+    reset_simulation_state,
+    create_event,
+    get_current_element_values,
 )
 from modules.visualization import (
-    create_network_plot, create_pressure_colorbar, create_flow_colorbar,
-    display_event_timeline, create_monitoring_charts
+    create_network_plot,
+    create_pressure_colorbar,
+    create_flow_colorbar,
+    create_state_visualization_plot,
 )
-
 from modules.rl.envs.wdn_env import WDNEnv
-from modules.rl.agents.dqn_agent import DQNAgent
 from wntr.network.elements import LinkStatus
+from wntr.sim.interactive_network_simulator import InteractiveWNTRSimulator
+
+BASE_ANIMATION_INTERVAL = 1000  # milliseconds
+
 
 def create_simple_monitoring_chart(elements, selected_elements, chart_type="pressure", sim_data=None):
     """Create monitoring chart with selected elements - from plotly_restyle_test.py"""
-    import plotly.graph_objects as go
-    import numpy as np
+
     
     fig = go.Figure()
     
@@ -132,14 +144,21 @@ def create_simple_monitoring_chart(elements, selected_elements, chart_type="pres
     )
     
     return fig
-from modules.dash_ui_components import create_event_configuration_modal
 
 # Import the simple monitoring system
 
 # Global variables to store actual WNTR objects (can't serialize these)
 global_state = {
     'wn': None,
-    'sim': None
+    'sim': None,
+
+    # RL integration
+    'env': None,
+    'agent': None,
+    'rl_state': None,
+    'rl_edge_feats': None,
+    'rl_edge_status': None,
+    'total_reward': 0.0,
 }
 
 # Initialize Dash app with Bootstrap theme
@@ -204,6 +223,10 @@ def create_stores():
 
         # RL agent log store (list of strings)
         dcc.Store(id='rl-agent-logs', data=[]),
+
+        dcc.Store(id='is-stepping', data=False),          # True while a step is running
+        dcc.Store(id='last-step-finished', data=0.0),     # time.time() when the last step ended
+        dcc.Store(id='last-consumed-interval', data=0),   # last n_intervals we've actually consumed
     ]
 
 # Batch layout removed - to be implemented from scratch
@@ -281,7 +304,9 @@ def create_network_file_selector():
                     {"label": "NET_3.inp - Medium Distribution Network", "value": "NET_3.inp"},
                     {"label": "NET_4.inp - Sample Distribution Network", "value": "NET_4.inp"},
                     {"label": "GRID.inp - Custom Grid Network", "value": "custom_wdn.inp"},
-                    {"label": "LTOWN.inp - Custom Grid Network", "value": "L-TOWN_Real.inp"}
+                    {"label": "LTOWN.inp - Custom Grid Network", "value": "L-TOWN_Real.inp"},
+                    {"label": "STAR6.inp - STAR6 Network", "value": "models_and_inps/STAR6.inp"},
+                    {"label": "RANDOM.inp - Random Network", "value": "models_and_inps/temp_generated_network.inp"}
                 ], value="NET_4.inp", id="example-network-select")
             ], id="example-networks-div"),
             
@@ -308,7 +333,6 @@ def create_network_file_selector():
 # Helper function for creating interactive selection plots
 def create_interactive_selection_plots(available_nodes, available_links, monitored_nodes, monitored_links):
     """Create interactive plots for selecting nodes and links to monitor."""
-    import plotly.graph_objects as go
     
     # Node selection plot
     node_selection_fig = go.Figure()
@@ -606,7 +630,7 @@ def create_interactive_content():
         ]),
         html.Div(id="interactive-main-area", style={'display': 'none'}, children=interactive_main_content),
         # Interval for auto-stepping when Play is active
-        dcc.Interval(id="interactive-play-interval", interval=2000, n_intervals=0, disabled=True)
+        dcc.Interval(id="interactive-play-interval", interval=BASE_ANIMATION_INTERVAL, n_intervals=0, disabled=True)
     ]
 
 # Toggle the RL log collapse
@@ -913,15 +937,13 @@ def load_network_callback(n_clicks, source, example_file, upload_contents, uploa
             global_state['network_file_path'] = file_path
             
             # Create simulator instance
-            from wntr.sim.interactive_network_simulator import InteractiveWNTRSimulator
-
-
             env = WDNEnv(base_wn=wn,
                  normalize_reward=True,
                  double_dqn=True, 
                  simulation_duration=6 * 3600)  # 6 hours in seconds
             
             agent = env.agent
+            agent.eval()
 
             global_state['env'] = env
             global_state['agent'] = agent
@@ -1100,7 +1122,7 @@ def update_network_maps(network_loaded, map_height, node_size,
         map_component = dcc.Graph(id="network-graph", figure=fig)
         
         # State visualization plot
-        from modules.visualization import create_state_visualization_plot
+        
         state_fig = create_state_visualization_plot(
             wn,
             height=map_height_int,
@@ -1241,9 +1263,6 @@ def update_modal_content(current_element, network_loaded):
         return "⚡ Configure Event", "", "", "", ""
     
     try:
-        from modules.dash_ui_components import (create_element_properties_display, 
-                                              create_event_configuration_form)
-        
         element_name = current_element['name']
         element_type = current_element['type']
         element_category = current_element['category']
@@ -1301,9 +1320,7 @@ def handle_simulation_initialize(n_clicks, duration_hours, timestep_minutes, net
     if not n_clicks or not network_loaded or global_state['env'].simulation is None:
         return current_status or False, dbc.Alert("🟡 No network loaded", color="warning"), 24, 60
     
-    try:
-        sim = global_state['env'].simulation
-        
+    try:        
         # Initialize simulatsion
         duration_hours = int(duration_hours or 24)
         timestep_minutes = int(timestep_minutes or 60)
@@ -1323,23 +1340,31 @@ def handle_simulation_initialize(n_clicks, duration_hours, timestep_minutes, net
         
         duration_seconds = duration_hours * 3600
         timestep_seconds = timestep_minutes * 60
+
+
+        global_state['duration_seconds'] = duration_seconds
+        global_state['timestep_seconds'] = timestep_seconds
         
         print(f"Initializing simulation for {duration_seconds} hours with {timestep_seconds} minutes timestep.")
         
         env = global_state['env']
-        state, edge_feats = env.reset(global_timestep=timestep_seconds, duration=duration_seconds)
+        state, edge_feats, edge_status  = env.reset(global_timestep=timestep_seconds, duration=duration_seconds)
 
         global_state['rl_state'] = state
         global_state['rl_edge_feats'] = edge_feats
+        global_state['rl_edge_status'] = edge_status
+
         agent = env.agent
         agent.reset_episode()
 
-        sim = env.simulation
-        global_state['agent'] = agent
         global_state['wn'] = env.simulation._wn 
+        global_state['agent'] = agent
         global_state['total_reward'] = 0
 
         print("Simulation initialized successfully.")
+
+        global_state['sim_initialized'] = True
+
         
         status = dbc.Alert("🟢 Simulation Initialized Successfully!", color="success")
         return True, status, duration_hours, timestep_minutes
@@ -1368,31 +1393,21 @@ def handle_simulation_reset(n_clicks, network_loaded):
     if not n_clicks or not network_loaded:
         return no_update, no_update, no_update, no_update, no_update, no_update
     
-    try:
-        # Reset simulation
-        from modules.simulation import reset_simulation_state, initialize_simulation_data
-        import copy
-        # Restore the pristine network if available, otherwise reload from file if possible
-        #if 'original_wn' in global_state:
-        #    wn = copy.deepcopy(global_state['original_wn'])
-        #elif 'network_file_path' in global_state:
-        #    from modules.simulation import load_network_model
-        #    try:
-        #        wn = load_network_model(global_state['network_file_path'])
-        #    except Exception:
-        #        pass  # Fall back to existing wn if reload fails
-
-        
+    try:        
         env = global_state['env']
-        state, edge_feats = env.reset()
+        state, edge_feats, edge_status = env.reset(global_timestep=global_state.get('timestep_seconds', 3600), 
+                                                  duration=global_state.get('duration_seconds', 86400))
         agent = env.agent
         agent.reset_episode()
 
         global_state['rl_state'] = state
         global_state['rl_edge_feats'] = edge_feats
+        global_state['rl_edge_status'] = edge_status
         global_state['total_reward'] = 0
         global_state['wn'] = env.simulation._wn
         global_state['agent'] = agent
+        global_state['sim_initialized'] = False
+
         
         status = dbc.Alert("🔄 Simulation Reset Complete!", color="info")
         return False, status, 0, initialize_simulation_data(), [], []
@@ -1408,10 +1423,14 @@ def handle_simulation_reset(n_clicks, network_loaded):
      Output('applied-events', 'data', allow_duplicate=True),
      Output('scheduled-events', 'data', allow_duplicate=True),
      Output('status-messages-area', 'children', allow_duplicate=True),
-     Output('rl-agent-logs', 'data', allow_duplicate=True)],
+     Output('rl-agent-logs', 'data', allow_duplicate=True),
+     Output('is-stepping', 'data', allow_duplicate=True),
+     Output('last-step-finished', 'data', allow_duplicate=True),
+     Output('last-consumed-interval', 'data', allow_duplicate=True)],
 
     [Input('step-btn', 'n_clicks'),
      Input('interactive-play-interval', 'n_intervals')],
+    
     [State('sim-initialized', 'data'),
      State('current-sim-time', 'data'),
      State('simulation-data', 'data'),
@@ -1419,25 +1438,52 @@ def handle_simulation_reset(n_clicks, network_loaded):
      State('applied-events', 'data'),
      State('pressure-monitoring-nodes', 'data'),
      State('flow-monitoring-links', 'data'),
-     State('rl-agent-logs', 'data')],
+     State('rl-agent-logs', 'data'),
+     State('is-stepping', 'data'),
+     State('last-step-finished', 'data'),
+     State('last-consumed-interval', 'data')],
     prevent_initial_call=True
 )
 def handle_simulation_step(step_clicks, play_intervals, sim_initialized, current_time, sim_data, 
-                           scheduled_events, applied_events, monitored_nodes, monitored_links, rl_logs):
+                           scheduled_events, applied_events, monitored_nodes, monitored_links, rl_logs,
+                           is_stepping, last_finished_ts, last_consumed_interval):
     """Handle simulation step button."""
     triggered_id = ctx.triggered_id if hasattr(ctx, "triggered_id") else None
 
     # valid triggers: manual step or interval tick
     if triggered_id not in ["step-btn", "interactive-play-interval"] or not sim_initialized or global_state['env'].simulation is None:
-        return no_update, no_update, no_update, no_update, no_update, no_update
+        return (no_update, no_update, no_update, no_update, no_update, no_update,
+                no_update, no_update, no_update)
 
     step_multiplier = 1  # always single step per trigger
+
+    now = time.time()
+    TWO_SECONDS = 2.0
+
+    if triggered_id == "interactive-play-interval":
+        if is_stepping:
+            return (no_update, no_update, no_update, no_update, no_update, no_update,
+                    no_update, no_update, no_update)
+
+        if play_intervals <= (last_consumed_interval or 0):
+            return (no_update, no_update, no_update, no_update, no_update, no_update,
+                    no_update, no_update, no_update)
+
+        if last_finished_ts and (now - float(last_finished_ts) < TWO_SECONDS):
+            return (no_update, no_update, no_update, no_update, no_update, no_update,
+                    no_update, no_update, no_update)
+
+    # Mark stepping started
+    step_started_at = time.perf_counter()
+    is_stepping_out = True
  
     try:
         agent = global_state['agent']
         env = global_state['env']
         state = global_state['rl_state']
         edge_feats = global_state['rl_edge_feats']
+        edge_status = global_state['rl_edge_status']
+        
         sim = env.simulation
 
         wn = env.simulation._wn
@@ -1470,13 +1516,17 @@ def handle_simulation_step(step_clicks, play_intervals, sim_initialized, current
                     status_messages.append(dbc.Alert(f"❌ Failed: {message}", color="danger", dismissable=True))
 
             # Run a single simulation step
-            success, new_sim_time, message, new_state, new_edge_feats, reward, action = run_simulation_step(sim, wn, agent, env, state, edge_feats)
+            with torch.no_grad():
+                success, new_sim_time, message, new_state, new_edge_feats, new_edge_status, reward, action = run_simulation_step(sim, wn, agent, env, state, edge_feats, edge_status)
 
             u,v = agent.valid_edges[action]
-            link_name = env.edge_map[(u, v)]
-            status = env.simulation._wn.get_link(link_name).status
+            if action == agent.valid_edges.shape[0]:  # No-Op action
+                action_message = "Action: No operation"
+            else:
+                link_name = env.edge_map[(u, v)]
+                status = env.simulation._wn.get_link(link_name).status
 
-            action_message = f"Action: Open pipe {link_name} between {u} and {v}" if status == LinkStatus.Closed else f"Action: Close pipe {link_name} between {u} and {v}"
+                action_message = f"Action: Closed pipe {link_name} between {u} and {v}" if status == LinkStatus.Closed else f"Action: Opened pipe {link_name} between {u} and {v}"
 
             if not success:
                 status_messages.append(dbc.Alert(f"⚠️ Step warning: {message}", color="warning", dismissable=True))
@@ -1488,6 +1538,7 @@ def handle_simulation_step(step_clicks, play_intervals, sim_initialized, current
 
             global_state['rl_state'] = new_state
             global_state['rl_edge_feats'] = new_edge_feats
+            global_state['rl_edge_status'] = new_edge_status
             global_state['total_reward'] += reward
 
 
@@ -1502,7 +1553,6 @@ def handle_simulation_step(step_clicks, play_intervals, sim_initialized, current
             except Exception:
                 total_txt = str(global_state.get('total_reward', 0.0))
 
-            action_message = f"Action: Open valve between {u} and {v}"
             log_line = f"{ts} | reward={reward_txt} | total={total_txt} | {action_message}"
             new_log_lines.append(log_line)
 
@@ -1513,14 +1563,23 @@ def handle_simulation_step(step_clicks, play_intervals, sim_initialized, current
             monitored_links = monitored_links or list(wn.link_name_list)[:5]
             collect_simulation_data(wn, monitored_nodes, monitored_links, new_sim_data)
 
-        if not status_messages:
-            status_messages.append(dbc.Alert("✅ Step completed successfully!", color="success", dismissable=True))
+        #if not status_messages:
+        #    status_messages.append(dbc.Alert("✅ Step completed successfully!", color="success", dismissable=True))
 
-        return current_time, new_sim_data, new_applied_events, new_scheduled_events, status_messages, new_log_lines
+        step_duration = time.perf_counter() - step_started_at
+        finished_ts = time.time()
+
+        # If this was triggered by Interval, consume exactly this tick number.
+        consumed_interval = (play_intervals if triggered_id == "interactive-play-interval"
+                            else (last_consumed_interval or 0))
+
+        return (current_time, new_sim_data, new_applied_events, new_scheduled_events, status_messages, new_log_lines,
+            False, finished_ts, consumed_interval)
  
     except Exception as e:
         error_msg = dbc.Alert(f"❌ Step error: {str(e)}", color="danger", dismissable=True)
-        return no_update, no_update, no_update, no_update, [error_msg], no_update
+        return no_update, no_update, no_update, no_update, [error_msg], no_update, no_update, no_update, no_update
+
 
 # Update step button state
 @app.callback(
@@ -1606,7 +1665,6 @@ def update_simulation_progress(sim_initialized, current_time, sim_data, duration
         return dbc.Alert("🎯 Initialize simulation to see progress", color="info", className="text-center")
     
     try:
-        import datetime
         
         # Calculate simulation parameters using stored values from initialization
         total_duration_seconds = (duration_hours or 24) * 3600
@@ -2154,9 +2212,6 @@ def handle_event_application(btn_clicks, event_types,
             if param_values and triggered_idx < len(param_values) and param_values[triggered_idx] is not None:
                 parameters[param_name] = param_values[triggered_idx]
         
-        # Create and apply the event immediately
-        from modules.simulation import create_event, apply_event_to_simulator
-        
         # Use current simulation time (or 0 if not initialized)
         current_sim_time = global_state.get('current_sim_time', 0)
         
@@ -2250,7 +2305,6 @@ def show_event_notification(notification):
 def update_simulation_status_display(current_time, sim_initialized):
     """Update simulation status display with current time."""
     try:
-        from modules.dash_ui_components import create_simulation_status_display
         return create_simulation_status_display(sim_initialized or False, current_time or 0)
     except Exception as e:
         return dbc.Alert(f"Status error: {str(e)}", color="warning")
@@ -2270,7 +2324,6 @@ def update_event_history_display(scheduled_events, applied_events, current_time,
         return []
     
     try:
-        from modules.dash_ui_components import create_professional_event_history
         return create_professional_event_history(scheduled_events or [], applied_events or [], current_time or 0)
     except Exception as e:
         return [dbc.Alert(f"Error displaying event history: {str(e)}", color="danger")]
@@ -2291,7 +2344,6 @@ def update_current_values_display(current_time, sim_initialized, monitored_nodes
         return html.P("No data available", className="text-muted")
     
     try:
-        from modules.simulation import get_current_element_values        
         # Get current values
         current_pressures, current_flows = get_current_element_values(
             wn, monitored_nodes or [], monitored_links or []
@@ -2348,8 +2400,6 @@ def load_batch_events(n_clicks, example_file_value, upload_contents, upload_file
     """Load events from example JSON file."""
     if not n_clicks:
         return [], {}, ""
-    
-    import json, os
     try:
         path_to_load = example_file_value or "generated_events_NET_4_20250629_155628.json"
         
@@ -2386,8 +2436,6 @@ def load_batch_events(n_clicks, example_file_value, upload_contents, upload_file
 def download_example_events(n_clicks, selected_example):
     if not n_clicks or not selected_example:
         return dash.no_update
-    import os
-    from dash import dcc
     file_path = selected_example
     if not os.path.exists(file_path):
         return dash.no_update
@@ -2558,7 +2606,7 @@ def display_batch_main_area(network_loaded, batch_events, batch_metadata):
         # Animation interval component
         dcc.Interval(
             id='batch-animation-interval',
-            interval=2000,  # 2 seconds default
+            interval=BASE_ANIMATION_INTERVAL,  # 2 seconds default
             n_intervals=0,
             disabled=True
         )
@@ -2608,14 +2656,9 @@ def reset_batch_animation(n_clicks, network_loaded):
     try:
         # Reset simulation state and re-initialize for batch mode
         if global_state['wn'] is not None:
-            from modules.simulation import reset_simulation_state, initialize_simulation_data
-            from wntr.sim.interactive_network_simulator import InteractiveWNTRSimulator
-            
-            import copy
             if 'original_wn' in global_state:
                 global_state['wn'] = copy.deepcopy(global_state['original_wn'])
             elif 'network_file_path' in global_state:
-                from modules.simulation import load_network_model
                 try:
                     global_state['wn'] = load_network_model(global_state['network_file_path'])
                 except Exception:
@@ -2672,9 +2715,7 @@ def batch_animation_step(n_intervals, is_running, current_time, sim_data, batch_
         error_msg = dbc.Alert("❌ Simulation not initialized", color="danger", dismissable=True)
         return no_update, no_update, no_update, [error_msg]
     
-    try:
-        from modules.simulation import apply_event_to_simulator, run_simulation_step, collect_simulation_data, initialize_simulation_data
-        
+    try:        
         sim = global_state['sim']
         wn = global_state['wn']
         
@@ -2728,7 +2769,7 @@ def batch_animation_step(n_intervals, is_running, current_time, sim_data, batch_
 )
 def update_animation_speed(speed):
     """Update animation interval based on speed selection."""
-    base_interval = 2000  # 2 seconds base
+    base_interval = BASE_ANIMATION_INTERVAL  # 2 seconds base
     speed_value = float(speed) if speed else 1.0
     return int(base_interval / speed_value)
 
@@ -2799,8 +2840,6 @@ def update_batch_event_timeline(batch_events, current_time, applied_events):
         return "No events loaded"
     
     try:
-        from modules.visualization import display_event_timeline
-        
         # Create timeline figure
         fig = go.Figure()
         
@@ -2930,7 +2969,6 @@ def update_batch_network_maps(network_loaded, map_height, node_size, current_tim
         ])
         
         # State visualization plot
-        from modules.visualization import create_state_visualization_plot
         state_fig = create_state_visualization_plot(
             wn,
             height=map_height_int,
@@ -3122,7 +3160,6 @@ def initialize_batch_simulation(network_loaded, batch_events, metadata):
     try:
         # Initialize simulation if needed
         if global_state['wn'] is not None:
-            from wntr.sim.interactive_network_simulator import InteractiveWNTRSimulator
             global_state['sim'] = InteractiveWNTRSimulator(global_state['wn'])
             
             # Initialize the simulator with proper settings
@@ -3177,15 +3214,13 @@ def handle_batch_jump(n_clicks, jump_hours, batch_events, network_loaded):
         
         # Reset simulation to start
         if global_state['wn'] is not None:
-            from modules.simulation import reset_simulation_state, initialize_simulation_data
-        global_state['sim'] = reset_simulation_state(global_state['wn'])
+            global_state['sim'] = reset_simulation_state(global_state['wn'])
         
         # Apply all events up to jump time without running simulation steps
         events_to_apply = [e for e in batch_events if e.get('time', 0) <= jump_seconds]
         applied_events = []
         
         if global_state['sim'] and global_state['wn']:
-            from modules.simulation import apply_event_to_simulator
             sim = global_state['sim']
             wn = global_state['wn']
             
@@ -3227,7 +3262,6 @@ def toggle_event_source(src):
 def load_uploaded_events_btn(n_clicks, contents, filename, src_value):
     if not n_clicks or src_value != 'upload' or contents is None or filename is None:
         return no_update, no_update, no_update
-    import json, base64, tempfile, os
     try:
         _, content_string = contents.split(',')
         decoded = base64.b64decode(content_string)
@@ -3279,7 +3313,6 @@ def update_batch_event_history(batch_events, applied_events, current_time):
     if not batch_events:
         return dbc.Alert("No events loaded", color="info")
     try:
-        from modules.dash_ui_components import create_professional_event_history
         return create_professional_event_history(batch_events or [], applied_events or [], current_time or 0)
     except Exception as e:
         return dbc.Alert(f"Error displaying event history: {str(e)}", color="danger")

@@ -223,8 +223,17 @@ def apply_event_to_simulator(sim: InteractiveWNTRSimulator, wn: WaterNetworkMode
 
 from .rl.agents.dqn_agent import DQNAgent
 from .rl.envs.wdn_env import WDNEnv
+import numpy as np
 
-def run_simulation_step(sim: InteractiveWNTRSimulator, wn: WaterNetworkModel, agent: DQNAgent, env: WDNEnv, state, edge_feats) -> Tuple[bool, float, str]:
+def run_simulation_step(
+    sim: InteractiveWNTRSimulator,
+    wn: WaterNetworkModel,
+    agent: DQNAgent,
+    env: WDNEnv,
+    state,
+    edge_feats,
+    edge_status
+) -> Tuple[bool, float, str, np.ndarray, np.ndarray, np.ndarray, float, int]:
     """
     Execute one time step of the hydraulic simulation.
     
@@ -248,20 +257,15 @@ def run_simulation_step(sim: InteractiveWNTRSimulator, wn: WaterNetworkModel, ag
     - Network model is updated so visualization can show current values
     """
     try:
-        # Check if simulation has reached its end
         if sim.is_terminated():
-            return False, sim.get_sim_time(), "Simulation terminated"
-        
-        # Execute the next hydraulic timestep (this is where WNTR does the math)
-        #sim.step_sim()
+            return False, sim.get_sim_time(), "Simulation terminated", state, edge_feats, edge_status, 0.0, env.no_op_action
 
-        # Integrate with RL agent
-        action = agent.act(state, edge_feats, eps=1)
+        # RL action now requires edge_status
+        action = agent.act(state, edge_feats, edge_status, eps=1.0)
+
         info = env.step(action)
-        (next_state, next_edge_feats), reward, done = info.observation, info.reward, info.done
-        
+        (next_state, next_edge_feats, next_edge_status), reward, done = info.observation, info.reward, info.done
 
-        # Get current simulation time
         current_time = sim.get_sim_time()
         
         # Get the latest simulation results from WNTR
@@ -291,12 +295,11 @@ def run_simulation_step(sim: InteractiveWNTRSimulator, wn: WaterNetworkModel, ag
                         link.flow = flow_data.loc[current_time_step, link_name]
         
         # Return success with formatted time message
-        return True, current_time, f"Simulation step completed at {datetime.timedelta(seconds=int(current_time))}", next_state, next_edge_feats, reward, action
+        return True, current_time, f"Simulation step completed at {datetime.timedelta(seconds=int(current_time))}", next_state, next_edge_feats, next_edge_status, float(reward), int(action)
         
     except Exception as e:
-        # Something went wrong during simulation step
         print(e)
-        return False, sim.get_sim_time(), f"Simulation error: {str(e)}", state, edge_feats, reward
+        return False, sim.get_sim_time(), f"Simulation error: {str(e)}", state, edge_feats, edge_status, 0.0, env.no_op_action
 
 
 def load_events_from_json(uploaded_file) -> Tuple[List[Dict[str, Any]], Dict[str, Any]]:
