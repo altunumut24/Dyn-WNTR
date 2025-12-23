@@ -262,7 +262,9 @@ class InteractiveWNTRSimulator(wntr.sim.WNTRSimulator):
                 
             # Prepare for solve
             self._update_internal_graph()
-            num_isolated_junctions, num_isolated_links = self._get_isolated_junctions_and_links()
+            isolated_junctions, isolated_links = self._get_isolated_junctions_and_links()
+            num_isolated_junctions = len(isolated_junctions)
+            num_isolated_links = len(isolated_links)
             if not first_step and not self.resolve:
                 wntr.sim.hydraulics.update_tank_heads(self._wn)
             wntr.sim.hydraulics.update_model_for_controls(self._model, self._wn, self._model_updater, self._change_tracker)
@@ -469,10 +471,32 @@ class InteractiveWNTRSimulator(wntr.sim.WNTRSimulator):
     def close_valve(self, valve_name) -> None:
         self.events_history.append((self.get_sim_time(), 'close_valve', (valve_name)))
         self._close_link(valve_name)
-        
+
     def open_valve(self, valve_name):
         self.events_history.append((self.get_sim_time(), 'open_valve', (valve_name)))
         self._open_link(valve_name)
+
+    @property
+    def sources(self):
+        """Returns list of source nodes (reservoirs and tanks)."""
+        sources = []
+        for name in self._wn.reservoir_name_list:
+            sources.append(name)
+        for name in self._wn.tank_name_list:
+            sources.append(name)
+        return sources
+
+    def get_stranded_sources(self):
+        """Returns list of source nodes that are isolated from the network."""
+        isolated_junctions, isolated_links = self._get_isolated_junctions_and_links()
+        stranded = []
+        for source in self.sources:
+            # A source is stranded if all its connected links are closed/isolated
+            node = self._wn.get_node(source)
+            connected_links = list(self._wn.get_links_for_node(source))
+            if all(link in isolated_links for link in connected_links):
+                stranded.append(source)
+        return stranded
     
     def close_pump(self, pump_name) -> None:
         self.events_history.append((self.get_sim_time(), 'close_pump', (pump_name)))
@@ -1088,7 +1112,7 @@ class InteractiveWNTRSimulator(wntr.sim.WNTRSimulator):
  
         return value, has_feature
 
-    def extract_snapshot(self, filename=None):
+    def extract_snapshot(self, filename=None, scale_values=True):
 
         results = self.get_results()  # Ensure results are up to date
         nodes = self._wn.nodes._data.values()
@@ -1144,7 +1168,23 @@ class InteractiveWNTRSimulator(wntr.sim.WNTRSimulator):
             
             node_data['expected_demand'] = results.node['expected_demand'][n.name].iloc[-1]
             node_data['satisfied_demand'] = results.node['satisfied_demand'][n.name].iloc[-1]
-            
+
+            # Compute expected_leak and satisfied_leak for RL environment
+            leak_area = getattr(n, '_leak_area', 0) or 0
+            leak_coeff = getattr(n, '_leak_discharge_coeff', 0) or 0
+            pressure = getattr(n, 'pressure', 0) or 0
+            leak_demand = getattr(n, '_leak_demand', 0) or 0
+
+            # Expected leak based on orifice equation: Q = Cd * A * sqrt(2*g*H)
+            # Using g=9.81 m/s^2 and assuming pressure is in meters head
+            if leak_area > 0 and pressure > 0:
+                expected_leak = leak_coeff * leak_area * math.sqrt(2 * 9.81 * max(0, pressure))
+            else:
+                expected_leak = 0.0
+
+            node_data['expected_leak'] = expected_leak
+            node_data['satisfied_leak'] = leak_demand / expected_leak if expected_leak > 1e-6 else 0.0
+
             node_data['node_type'] = node_type_map[n.node_type]
 
             snapshot['nodes'][n.name] = node_data

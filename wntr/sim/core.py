@@ -1530,7 +1530,7 @@ class WNTRSimulator(WaterNetworkSimulator):
                                                                           isolated_junctions, isolated_links)
         self._prev_isolated_junctions = isolated_junctions
         self._prev_isolated_links = isolated_links
-        return len(isolated_junctions), len(isolated_links)
+        return isolated_junctions, isolated_links
 
 
 def _get_csr_data_index(a, row, col):

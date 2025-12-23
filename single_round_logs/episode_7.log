@@ -1,0 +1,17 @@
+@@@@ Added leak at J19 @@@
+@@@@ Added demand at J58 @@@
+@@@@ Added demand at J5 @@@
+@@@@ Added demand at J51 @@@
+Action taken: 99 -- no-op=147
+Current status: P62_72->Open (Closed = Closed, open = Open) 
+Action: P62_72 close
+Average leak satisfaction: 1.0000000000000189, Average Demand Satisfaction: 1.0
+  Leak at J19: area=1.0, demand=1.0/0.5502238559784935 = 1.0000000000000189, status=1.0
+Leaking Nodes (1): [('J19', 1.0)]
+Unsatisfied Nodes (0): [] 
+Demanding nodes (3): ['J58', 'J5', 'J51'] 
+  Demand at J58: expected=0.1, satisfied=1.0000000003040963
+  Demand at J5: expected=0.1, satisfied=1.0000000003040963
+  Demand at J51: expected=0.1, satisfied=1.0000000003040963
+Reward components -- average_leak_satisfaction: 1.0000, average_demand_satisfaction: 1.0000, frac_closed_edges: 0.0068, frac_wrong_isolated: 0.0000, frac_stranded: 0.0000, shaping: -0.0007, early_progress: 0/1 => reward: -0.7619
+Next Step: Reward: -0.7618768507786536, Done: False

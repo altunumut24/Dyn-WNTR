@@ -9,6 +9,7 @@ This project is a web-based application for simulating and analyzing water distr
 -   **Scenario Management**: Create and manage different simulation scenarios by defining events such as pipe breaks, demand changes, and pump failures.
 -   **Results Analysis**: Visualize simulation results, including pressure, flow, and water quality, through dynamic charts and color-coded network maps.
 -   **Batch Processing**: Automate the simulation of multiple scenarios using predefined event files in JSON format.
+-   **RL Demo Mode**: Watch a reinforcement learning agent automatically detect and isolate leaks in the water network in real-time.
 -   **Customizable**: Easily extend the simulator's functionality by modifying the core modules and integrating custom analysis tools.
 
 ## 🛠️ Installation
@@ -66,7 +67,15 @@ This will launch a local development server, and you can access the application 
 │   ├── config.py
 │   ├── dash_ui_components.py
 │   ├── simulation.py
-│   └── visualization.py
+│   ├── visualization.py
+│   └── rl/                     # Reinforcement learning modules
+│       ├── agents/             # DQN agent and replay buffer
+│       └── envs/               # Water network RL environment
+├── WNTR-RL/                    # RL training environment and models
+│   ├── s2v_wdn_dqn/            # Structure2Vec DQN implementation
+│   │   ├── agents/             # Agent implementations
+│   │   └── envs/               # Environment definitions
+│   └── nodes_and_inps/         # Network topology files
 ├── mwntr/                      # Modified WNTR library
 ├── requirements.txt            # Python dependencies
 ├── results/                    # Directory for storing simulation results
@@ -83,6 +92,7 @@ The main dependencies of this project are:
 -   **WNTR**: The Water Network Tool for Resilience, used for simulating water distribution networks.
 -   **Plotly**: A graphing library for creating interactive charts and visualizations.
 -   **Pandas**: A data analysis library for handling and manipulating data.
+-   **PyTorch**: Deep learning framework used for the RL agent (required for RL Demo mode).
 
 For a complete list of dependencies, please refer to the `requirements.txt` file.
 

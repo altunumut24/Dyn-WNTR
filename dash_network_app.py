@@ -64,6 +64,14 @@ from modules.rl.envs.wdn_env import WDNEnv
 from wntr.network.elements import LinkStatus
 from wntr.sim.interactive_network_simulator import InteractiveWNTRSimulator
 
+# Import WNTR-RL environment (manager's latest code)
+import sys
+import random
+wntr_rl_path = os.path.join(os.path.dirname(__file__), 'WNTR-RL')
+if wntr_rl_path not in sys.path:
+    sys.path.insert(0, wntr_rl_path)
+from s2v_wdn_dqn.envs.wdn_env import WDNEnv as WDNEnvRL
+
 BASE_ANIMATION_INTERVAL = 1000  # milliseconds
 
 
@@ -152,13 +160,21 @@ global_state = {
     'wn': None,
     'sim': None,
 
-    # RL integration
+    # RL integration (Interactive mode)
     'env': None,
     'agent': None,
     'rl_state': None,
     'rl_edge_feats': None,
     'rl_edge_status': None,
     'total_reward': 0.0,
+
+    # RL Demo mode (uses WNTR-RL environment)
+    'rl_demo_env': None,
+    'rl_demo_agent': None,
+    'rl_demo_state': None,
+    'rl_demo_edge_feats': None,
+    'rl_demo_edge_status': None,
+    'rl_demo_global_feats': None,
 }
 
 # Initialize Dash app with Bootstrap theme
@@ -227,6 +243,23 @@ def create_stores():
         dcc.Store(id='is-stepping', data=False),          # True while a step is running
         dcc.Store(id='last-step-finished', data=0.0),     # time.time() when the last step ended
         dcc.Store(id='last-consumed-interval', data=0),   # last n_intervals we've actually consumed
+
+        # RL Demo Mode stores
+        dcc.Store(id='rl-demo-running', data=False),
+        dcc.Store(id='rl-demo-state', data='IDLE'),  # IDLE, RESET, ADD_DEMANDS, WAITING, LEAK_START, ISOLATING, SUCCESS, FAILED
+        dcc.Store(id='rl-demo-episode-count', data=0),
+        dcc.Store(id='rl-demo-step-count', data=0),
+        dcc.Store(id='rl-demo-total-reward', data=0.0),
+        dcc.Store(id='rl-demo-leak-nodes', data=[]),
+        dcc.Store(id='rl-demo-demanding-nodes', data=[]),
+        dcc.Store(id='rl-demo-closed-links', data=[]),
+        dcc.Store(id='rl-demo-last-action', data=None),
+        dcc.Store(id='rl-demo-wait-counter', data=0),
+        dcc.Store(id='rl-demo-wait-target', data=5),
+        dcc.Store(id='rl-demo-logs', data=[]),
+        dcc.Store(id='rl-demo-network-loaded', data=False),
+        dcc.Store(id='rl-demo-global-feats', data=None),
+        dcc.Interval(id='rl-demo-interval', interval=1000, n_intervals=0, disabled=True),
     ]
 
 # Batch layout removed - to be implemented from scratch
@@ -269,7 +302,8 @@ def create_layout():
             dbc.Col([
                 dbc.Tabs([
                     dbc.Tab(label="🎮 Interactive Mode", tab_id="interactive-tab"),
-                    dbc.Tab(label="🎬 Batch Simulator", tab_id="batch-tab")
+                    dbc.Tab(label="🎬 Batch Simulator", tab_id="batch-tab"),
+                    dbc.Tab(label="🤖 RL Demo", tab_id="rl-demo-tab")
                 ], id="main-tabs", active_tab="interactive-tab", className="mb-4")
             ])
         ]),
@@ -450,6 +484,8 @@ def render_tab_content(active_tab):
         return create_interactive_content()
     elif active_tab == "batch-tab":
         return create_batch_content()
+    elif active_tab == "rl-demo-tab":
+        return create_rl_demo_content()
     return "Select a tab"
 
 def create_interactive_content():
@@ -718,10 +754,205 @@ def create_batch_content():
         
         # Network status display (shared)
         html.Div(id="batch-network-status-display"),
-        
+
         # Batch simulation area
         html.Div(id="batch-main-area")
     ]
+
+
+def create_rl_demo_content():
+    """Create the RL Demo mode content - continuous leak isolation demo."""
+    return [
+        # Configuration Card
+        dbc.Row([
+            dbc.Col([
+                dbc.Card([
+                    dbc.CardHeader(html.H4("🤖 RL Demo Configuration")),
+                    dbc.CardBody([
+                        dbc.Alert(
+                            "This mode runs a continuous RL agent demonstration. "
+                            "The agent will attempt to isolate leaks by closing pipes.",
+                            color="info", className="mb-3"
+                        ),
+                        dbc.Row([
+                            dbc.Col([
+                                dbc.Label("Select Network:", className="fw-bold"),
+                                dbc.Select(
+                                    id='rl-demo-network-select',
+                                    options=[
+                                        {"label": "10x10 Branched (Test)", "value": "WNTR-RL/10x10_branched.inp"},
+                                        {"label": "NET_2.inp", "value": "WNTR-RL/nodes_and_inps/NET_2.inp"},
+                                        {"label": "NET_3.inp", "value": "WNTR-RL/nodes_and_inps/NET_3.inp"},
+                                        {"label": "NET_4.inp", "value": "WNTR-RL/nodes_and_inps/NET_4.inp"},
+                                        {"label": "CSA Base Reduced", "value": "WNTR-RL/CSA_Base_reduced.inp"},
+                                    ],
+                                    value="WNTR-RL/10x10_branched.inp"
+                                )
+                            ], width=4),
+                            dbc.Col([
+                                dbc.Label("Wait Steps (before leak):", className="fw-bold"),
+                                dbc.Input(
+                                    id='rl-demo-wait-steps-input',
+                                    type='number',
+                                    value=5,
+                                    min=1,
+                                    max=20
+                                )
+                            ], width=3),
+                            dbc.Col([
+                                dbc.Label("Max Isolation Steps:", className="fw-bold"),
+                                dbc.Input(
+                                    id='rl-demo-max-steps-input',
+                                    type='number',
+                                    value=30,
+                                    min=10,
+                                    max=100
+                                )
+                            ], width=3),
+                            dbc.Col([
+                                html.Br(),
+                                dbc.Button(
+                                    "🔄 Load Network",
+                                    id='rl-demo-load-btn',
+                                    color='primary',
+                                    className='w-100'
+                                )
+                            ], width=2)
+                        ])
+                    ])
+                ])
+            ], width=12)
+        ], className="mb-4"),
+
+        # Status and Control Card
+        dbc.Row([
+            dbc.Col([
+                dbc.Card([
+                    dbc.CardBody([
+                        dbc.Row([
+                            dbc.Col([
+                                html.Div(id='rl-demo-status-display', children=[
+                                    html.Span("Episode: ", className="fw-bold"),
+                                    html.Span("0", id='rl-demo-episode-display'),
+                                    html.Span(" | Step: ", className="fw-bold ms-3"),
+                                    html.Span("0", id='rl-demo-step-display'),
+                                    html.Span(" | Reward: ", className="fw-bold ms-3"),
+                                    html.Span("0.00", id='rl-demo-reward-display'),
+                                    html.Span(" | State: ", className="fw-bold ms-3"),
+                                    dbc.Badge("IDLE", id='rl-demo-state-badge', color="secondary")
+                                ])
+                            ], width=8),
+                            dbc.Col([
+                                dbc.ButtonGroup([
+                                    dbc.Button("▶ Start", id='rl-demo-start-btn', color='success', disabled=True),
+                                    dbc.Button("⏸ Pause", id='rl-demo-pause-btn', color='warning', disabled=True),
+                                    dbc.Button("🔄 Reset", id='rl-demo-reset-btn', color='secondary', disabled=True)
+                                ], className="w-100")
+                            ], width=4)
+                        ])
+                    ])
+                ])
+            ], width=12)
+        ], className="mb-4"),
+
+        # Network Visualization
+        dbc.Row([
+            dbc.Col([
+                dbc.Card([
+                    dbc.CardHeader(html.H5("Network Visualization")),
+                    dbc.CardBody([
+                        html.Div(id='rl-demo-network-container', children=[
+                            dbc.Alert("Load a network to begin", color="secondary")
+                        ])
+                    ])
+                ])
+            ], width=8),
+            dbc.Col([
+                # Metrics Cards
+                dbc.Card([
+                    dbc.CardHeader(html.H5("Live Metrics")),
+                    dbc.CardBody([
+                        dbc.Row([
+                            dbc.Col([
+                                html.Div([
+                                    html.H6("Demand Satisfaction", className="text-muted"),
+                                    html.H3("--", id='rl-demo-satisfaction-display', className="text-success")
+                                ], className="text-center p-2 border rounded mb-2")
+                            ], width=12),
+                        ]),
+                        dbc.Row([
+                            dbc.Col([
+                                html.Div([
+                                    html.H6("Leak Rate", className="text-muted"),
+                                    html.H3("--", id='rl-demo-leak-rate-display', className="text-danger")
+                                ], className="text-center p-2 border rounded mb-2")
+                            ], width=12),
+                        ]),
+                        dbc.Row([
+                            dbc.Col([
+                                html.Div([
+                                    html.H6("Closed Pipes", className="text-muted"),
+                                    html.H3("--", id='rl-demo-closed-display', className="text-warning")
+                                ], className="text-center p-2 border rounded")
+                            ], width=12),
+                        ])
+                    ])
+                ], className="mb-3"),
+
+                # Legend
+                dbc.Card([
+                    dbc.CardHeader(html.H6("Legend")),
+                    dbc.CardBody([
+                        html.Div([
+                            html.Span("🔴", style={"fontSize": "1.2em"}),
+                            html.Span(" Leak Location", className="ms-2")
+                        ], className="mb-1"),
+                        html.Div([
+                            html.Span("🟠", style={"fontSize": "1.2em"}),
+                            html.Span(" Closed Pipe (Agent)", className="ms-2")
+                        ], className="mb-1"),
+                        html.Div([
+                            html.Span("🔵", style={"fontSize": "1.2em"}),
+                            html.Span(" Demand Node", className="ms-2")
+                        ], className="mb-1"),
+                        html.Div([
+                            html.Span("⚡", style={"fontSize": "1.2em"}),
+                            html.Span(" Last Action", className="ms-2")
+                        ])
+                    ])
+                ])
+            ], width=4)
+        ], className="mb-4"),
+
+        # Agent Activity Log
+        dbc.Row([
+            dbc.Col([
+                dbc.Card([
+                    dbc.CardHeader([
+                        html.H5("Agent Activity Log", className="d-inline"),
+                        dbc.Button("Clear", id='rl-demo-clear-log-btn', color='outline-secondary', size='sm', className='float-end')
+                    ]),
+                    dbc.CardBody([
+                        html.Div(
+                            id='rl-demo-log-container',
+                            style={
+                                'maxHeight': '200px',
+                                'overflowY': 'auto',
+                                'fontFamily': 'monospace',
+                                'fontSize': '12px',
+                                'backgroundColor': '#1e1e1e',
+                                'color': '#d4d4d4',
+                                'padding': '10px',
+                                'borderRadius': '4px'
+                            },
+                            children=[html.P("Waiting for demo to start...", className="text-muted")]
+                        )
+                    ])
+                ])
+            ], width=12)
+        ])
+    ]
+
 
 # Callback for file source radio
 @app.callback(
@@ -3318,10 +3549,529 @@ def update_batch_event_history(batch_events, applied_events, current_time):
         return dbc.Alert(f"Error displaying event history: {str(e)}", color="danger")
 
 
+# ============================================
+# RL DEMO MODE CALLBACKS
+# ============================================
+
+@app.callback(
+    [Output('rl-demo-network-loaded', 'data'),
+     Output('rl-demo-start-btn', 'disabled'),
+     Output('rl-demo-reset-btn', 'disabled'),
+     Output('rl-demo-network-container', 'children', allow_duplicate=True),
+     Output('rl-demo-logs', 'data', allow_duplicate=True)],
+    Input('rl-demo-load-btn', 'n_clicks'),
+    State('rl-demo-network-select', 'value'),
+    prevent_initial_call=True
+)
+def rl_demo_load_network(n_clicks, network_path):
+    """Load network for RL Demo mode using WNTR-RL environment."""
+    if not n_clicks:
+        return no_update, no_update, no_update, no_update, no_update
+
+    try:
+        # Create environment using WNTR-RL
+        env = WDNEnvRL(
+            simulation_file_path=network_path,
+            normalize_reward=True,
+            double_dqn=True,
+            simulation_duration=6 * 3600  # 6 hours
+        )
+
+        # Store in global state
+        global_state['rl_demo_env'] = env
+        global_state['rl_demo_agent'] = env.agent
+
+        # Get network info for display
+        wn = env.simulation._wn
+        num_nodes = len(list(wn.node_name_list))
+        num_links = len(list(wn.link_name_list))
+
+        # Create initial network visualization
+        fig = create_rl_demo_visualization(wn, [], [], [], None)
+
+        timestamp = datetime.datetime.now().strftime('%H:%M:%S')
+        logs = [f"[{timestamp}] Network loaded: {network_path}",
+                f"[{timestamp}] Nodes: {num_nodes}, Links: {num_links}",
+                f"[{timestamp}] Ready to start demo. Click 'Start' to begin."]
+
+        return True, False, False, dcc.Graph(figure=fig, id='rl-demo-network-graph'), logs
+
+    except Exception as e:
+        error_msg = f"Error loading network: {str(e)}"
+        import traceback
+        traceback.print_exc()
+        return False, True, True, dbc.Alert(error_msg, color="danger"), [error_msg]
+
+
+@app.callback(
+    [Output('rl-demo-running', 'data'),
+     Output('rl-demo-interval', 'disabled'),
+     Output('rl-demo-state', 'data', allow_duplicate=True),
+     Output('rl-demo-start-btn', 'disabled', allow_duplicate=True),
+     Output('rl-demo-pause-btn', 'disabled'),
+     Output('rl-demo-logs', 'data', allow_duplicate=True)],
+    [Input('rl-demo-start-btn', 'n_clicks'),
+     Input('rl-demo-pause-btn', 'n_clicks'),
+     Input('rl-demo-reset-btn', 'n_clicks')],
+    [State('rl-demo-running', 'data'),
+     State('rl-demo-state', 'data'),
+     State('rl-demo-logs', 'data'),
+     State('rl-demo-network-loaded', 'data')],
+    prevent_initial_call=True
+)
+def rl_demo_control(start_clicks, pause_clicks, reset_clicks, running, state, logs, network_loaded):
+    """Handle Start/Pause/Reset buttons for RL Demo."""
+    triggered_id = ctx.triggered_id
+    timestamp = datetime.datetime.now().strftime('%H:%M:%S')
+
+    if not network_loaded:
+        return no_update, no_update, no_update, no_update, no_update, no_update
+
+    if triggered_id == 'rl-demo-start-btn':
+        new_logs = (logs or []) + [f"[{timestamp}] Demo STARTED - Beginning episode loop"]
+        return True, False, 'RESET', True, False, new_logs
+
+    elif triggered_id == 'rl-demo-pause-btn':
+        new_logs = (logs or []) + [f"[{timestamp}] Demo PAUSED"]
+        return False, True, state, False, True, new_logs
+
+    elif triggered_id == 'rl-demo-reset-btn':
+        new_logs = [f"[{timestamp}] Demo RESET - Ready to start"]
+        # Reset environment
+        if global_state['rl_demo_env'] is not None:
+            try:
+                global_state['rl_demo_env'].reset()
+            except:
+                pass
+        return False, True, 'IDLE', False, True, new_logs
+
+    return no_update, no_update, no_update, no_update, no_update, no_update
+
+
+@app.callback(
+    Output('rl-demo-log-container', 'children'),
+    Input('rl-demo-logs', 'data'),
+    prevent_initial_call=True
+)
+def update_rl_demo_log_display(logs):
+    """Update the log display."""
+    if not logs:
+        return html.P("Waiting for demo to start...", className="text-muted")
+
+    log_elements = []
+    for log in logs[-50:]:  # Show last 50 logs
+        # Color code based on content
+        if 'ERROR' in log or 'FAILED' in log:
+            color = '#ff6b6b'
+        elif 'SUCCESS' in log or 'ISOLATED' in log:
+            color = '#51cf66'
+        elif 'ACTION' in log:
+            color = '#ffd43b'
+        elif 'LEAK' in log:
+            color = '#ff8787'
+        else:
+            color = '#d4d4d4'
+        log_elements.append(html.Div(log, style={'color': color, 'marginBottom': '2px'}))
+
+    return log_elements
+
+
+@app.callback(
+    Output('rl-demo-logs', 'data', allow_duplicate=True),
+    Input('rl-demo-clear-log-btn', 'n_clicks'),
+    prevent_initial_call=True
+)
+def clear_rl_demo_logs(n_clicks):
+    """Clear the log display."""
+    if n_clicks:
+        return []
+    return no_update
+
+
+@app.callback(
+    [Output('rl-demo-state', 'data'),
+     Output('rl-demo-episode-count', 'data'),
+     Output('rl-demo-step-count', 'data'),
+     Output('rl-demo-total-reward', 'data'),
+     Output('rl-demo-leak-nodes', 'data'),
+     Output('rl-demo-demanding-nodes', 'data'),
+     Output('rl-demo-closed-links', 'data'),
+     Output('rl-demo-last-action', 'data'),
+     Output('rl-demo-wait-counter', 'data'),
+     Output('rl-demo-logs', 'data'),
+     Output('rl-demo-network-container', 'children'),
+     Output('rl-demo-global-feats', 'data'),
+     Output('rl-demo-episode-display', 'children'),
+     Output('rl-demo-step-display', 'children'),
+     Output('rl-demo-reward-display', 'children'),
+     Output('rl-demo-state-badge', 'children'),
+     Output('rl-demo-state-badge', 'color'),
+     Output('rl-demo-satisfaction-display', 'children'),
+     Output('rl-demo-leak-rate-display', 'children'),
+     Output('rl-demo-closed-display', 'children')],
+    Input('rl-demo-interval', 'n_intervals'),
+    [State('rl-demo-running', 'data'),
+     State('rl-demo-state', 'data'),
+     State('rl-demo-episode-count', 'data'),
+     State('rl-demo-step-count', 'data'),
+     State('rl-demo-total-reward', 'data'),
+     State('rl-demo-leak-nodes', 'data'),
+     State('rl-demo-demanding-nodes', 'data'),
+     State('rl-demo-closed-links', 'data'),
+     State('rl-demo-wait-counter', 'data'),
+     State('rl-demo-wait-steps-input', 'value'),
+     State('rl-demo-max-steps-input', 'value'),
+     State('rl-demo-logs', 'data'),
+     State('rl-demo-global-feats', 'data')],
+    prevent_initial_call=True
+)
+def rl_demo_step(n_intervals, running, state, episode_count, step_count, total_reward,
+                 leak_nodes, demanding_nodes, closed_links, wait_counter, wait_steps_config,
+                 max_steps_config, logs, global_feats_stored):
+    """Main RL Demo step - runs the state machine."""
+
+    if not running:
+        return [no_update] * 20
+
+    env = global_state.get('rl_demo_env')
+    agent = global_state.get('rl_demo_agent')
+
+    if env is None or agent is None:
+        return [no_update] * 20
+
+    timestamp = datetime.datetime.now().strftime('%H:%M:%S')
+    new_logs = list(logs) if logs else []
+
+    # State badge colors
+    state_colors = {
+        'IDLE': 'secondary',
+        'RESET': 'info',
+        'ADD_DEMANDS': 'primary',
+        'WAITING': 'warning',
+        'LEAK_START': 'danger',
+        'ISOLATING': 'danger',
+        'SUCCESS': 'success',
+        'FAILED': 'dark'
+    }
+
+    try:
+        # State machine logic
+        if state == 'RESET':
+            # Reset environment - this adds random leak and demands automatically
+            obs = env.reset()
+            state_arr, edge_feats, edge_status, global_feats = obs
+
+            # Store observation in global state
+            global_state['rl_demo_state'] = state_arr
+            global_state['rl_demo_edge_feats'] = edge_feats
+            global_state['rl_demo_edge_status'] = edge_status
+            global_state['rl_demo_global_feats'] = global_feats
+
+            # Get leak and demand info from environment
+            leak_nodes_list = list(env.leak_nodes) if hasattr(env, 'leak_nodes') else []
+            demand_nodes_list = list(env.demanding_nodes) if hasattr(env, 'demanding_nodes') else []
+
+            new_logs.append(f"[{timestamp}] RESET: Episode {episode_count + 1} started")
+            new_logs.append(f"[{timestamp}] Leak at: {leak_nodes_list}")
+            new_logs.append(f"[{timestamp}] Demands at: {demand_nodes_list}")
+
+            # Create visualization
+            wn = env.simulation._wn
+            fig = create_rl_demo_visualization(wn, leak_nodes_list, [], demand_nodes_list, None)
+
+            return (
+                'ISOLATING',  # Skip to isolating since reset() adds leak
+                episode_count + 1,
+                0,
+                0.0,
+                leak_nodes_list,
+                demand_nodes_list,
+                [],
+                None,
+                0,
+                new_logs,
+                dcc.Graph(figure=fig, id='rl-demo-network-graph'),
+                global_feats.tolist() if hasattr(global_feats, 'tolist') else list(global_feats),
+                str(episode_count + 1),
+                '0',
+                '0.00',
+                'ISOLATING',
+                state_colors['ISOLATING'],
+                '--',
+                'ACTIVE',
+                '0'
+            )
+
+        elif state == 'ISOLATING':
+            # Get current observation from global state
+            state_arr = global_state.get('rl_demo_state')
+            edge_feats = global_state.get('rl_demo_edge_feats')
+            edge_status = global_state.get('rl_demo_edge_status')
+            global_feats = global_state.get('rl_demo_global_feats')
+
+            if state_arr is None:
+                return [no_update] * 20
+
+            # Agent selects action (random with eps=1.0)
+            action = agent.act(state_arr, edge_feats, edge_status, global_feats, eps=1.0)
+
+            # Execute step
+            info = env.step(action)
+            (next_state, next_edge_feats, next_edge_status, next_global_feats) = info.observation
+            reward = info.reward
+            done = info.done
+
+            # Update global state
+            global_state['rl_demo_state'] = next_state
+            global_state['rl_demo_edge_feats'] = next_edge_feats
+            global_state['rl_demo_edge_status'] = next_edge_status
+            global_state['rl_demo_global_feats'] = next_global_feats
+
+            # Track action
+            new_closed_links = list(closed_links) if closed_links else []
+            last_action_link = None
+
+            if action != env.no_op_action:
+                # Get link name from action
+                u, v = env.agent.valid_edges[action]
+                link_name = env.edge_map.get((u, v)) or env.edge_map.get((v, u))
+                if link_name and link_name not in new_closed_links:
+                    new_closed_links.append(link_name)
+                    last_action_link = link_name
+                    new_logs.append(f"[{timestamp}] ACTION: Closed pipe {link_name} | reward={reward:.3f}")
+                elif link_name:
+                    new_logs.append(f"[{timestamp}] ACTION: Toggled pipe {link_name} | reward={reward:.3f}")
+                    last_action_link = link_name
+            else:
+                new_logs.append(f"[{timestamp}] ACTION: No-op | reward={reward:.3f}")
+
+            new_total_reward = total_reward + reward
+            new_step_count = step_count + 1
+
+            # Check termination conditions
+            # Global feats: [frac_angry, avg_leak, frac_closed, wrong_iso, frac_stranded]
+            leak_rate = next_global_feats[1] if len(next_global_feats) > 1 else 0
+            demand_sat = 1.0 - next_global_feats[0] if len(next_global_feats) > 0 else 1.0
+
+            leak_isolated = leak_rate < 0.01
+
+            if leak_isolated or done:
+                next_state_machine = 'SUCCESS'
+                new_logs.append(f"[{timestamp}] SUCCESS: Leak isolated! Total reward: {new_total_reward:.2f}")
+            elif new_step_count >= max_steps_config:
+                next_state_machine = 'FAILED'
+                new_logs.append(f"[{timestamp}] FAILED: Max steps reached. Total reward: {new_total_reward:.2f}")
+            else:
+                next_state_machine = 'ISOLATING'
+
+            # Create visualization
+            wn = env.simulation._wn
+            fig = create_rl_demo_visualization(wn, leak_nodes, new_closed_links, demanding_nodes, last_action_link)
+
+            return (
+                next_state_machine,
+                episode_count,
+                new_step_count,
+                new_total_reward,
+                leak_nodes,
+                demanding_nodes,
+                new_closed_links,
+                last_action_link,
+                wait_counter,
+                new_logs,
+                dcc.Graph(figure=fig, id='rl-demo-network-graph'),
+                next_global_feats.tolist() if hasattr(next_global_feats, 'tolist') else list(next_global_feats),
+                str(episode_count),
+                str(new_step_count),
+                f'{new_total_reward:.2f}',
+                next_state_machine,
+                state_colors.get(next_state_machine, 'secondary'),
+                f'{demand_sat*100:.1f}%',
+                f'{leak_rate*100:.1f}%',
+                str(len(new_closed_links))
+            )
+
+        elif state in ['SUCCESS', 'FAILED']:
+            # Wait a moment then reset
+            new_wait = wait_counter + 1
+            if new_wait >= 3:  # Wait 3 seconds
+                new_logs.append(f"[{timestamp}] Starting new episode...")
+                return (
+                    'RESET',
+                    episode_count,
+                    0,
+                    0.0,
+                    [],
+                    [],
+                    [],
+                    None,
+                    0,
+                    new_logs,
+                    no_update,
+                    no_update,
+                    str(episode_count),
+                    '0',
+                    '0.00',
+                    'RESET',
+                    state_colors['RESET'],
+                    '--',
+                    '--',
+                    '0'
+                )
+            return (
+                state,
+                episode_count,
+                step_count,
+                total_reward,
+                leak_nodes,
+                demanding_nodes,
+                closed_links,
+                None,
+                new_wait,
+                logs,
+                no_update,
+                no_update,
+                str(episode_count),
+                str(step_count),
+                f'{total_reward:.2f}',
+                state,
+                state_colors.get(state, 'secondary'),
+                no_update,
+                no_update,
+                no_update
+            )
+
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        new_logs.append(f"[{timestamp}] ERROR: {str(e)}")
+        return (
+            'FAILED',
+            episode_count,
+            step_count,
+            total_reward,
+            leak_nodes,
+            demanding_nodes,
+            closed_links,
+            None,
+            0,
+            new_logs,
+            no_update,
+            no_update,
+            str(episode_count),
+            str(step_count),
+            f'{total_reward:.2f}',
+            'ERROR',
+            'danger',
+            '--',
+            '--',
+            '--'
+        )
+
+    return [no_update] * 20
+
+
+def create_rl_demo_visualization(wn, leak_nodes, closed_links, demand_nodes, last_action_link):
+    """Create network visualization with RL demo highlighting."""
+    import plotly.graph_objects as go
+
+    # Get coordinates
+    pos = {}
+    for name in wn.node_name_list:
+        node = wn.get_node(name)
+        pos[name] = node.coordinates
+
+    # Create figure
+    fig = go.Figure()
+
+    # Draw all links first (background)
+    for link_name in wn.link_name_list:
+        link = wn.get_link(link_name)
+        start_node = link.start_node_name
+        end_node = link.end_node_name
+
+        if start_node in pos and end_node in pos:
+            x0, y0 = pos[start_node]
+            x1, y1 = pos[end_node]
+
+            # Determine link color and width
+            if link_name == last_action_link:
+                color = 'yellow'
+                width = 6
+            elif closed_links and link_name in closed_links:
+                color = 'orange'
+                width = 4
+            else:
+                color = 'lightgray'
+                width = 2
+
+            fig.add_trace(go.Scatter(
+                x=[x0, x1, None],
+                y=[y0, y1, None],
+                mode='lines',
+                line=dict(color=color, width=width),
+                hoverinfo='text',
+                hovertext=f'Link: {link_name}',
+                showlegend=False
+            ))
+
+    # Draw nodes
+    node_x, node_y, node_color, node_size, node_text = [], [], [], [], []
+    for name in wn.node_name_list:
+        if name in pos:
+            x, y = pos[name]
+            node_x.append(x)
+            node_y.append(y)
+
+            # Determine node appearance
+            if leak_nodes and name in leak_nodes:
+                node_color.append('red')
+                node_size.append(20)
+                node_text.append(f'LEAK: {name}')
+            elif demand_nodes and name in demand_nodes:
+                node_color.append('blue')
+                node_size.append(15)
+                node_text.append(f'Demand: {name}')
+            else:
+                node_color.append('lightblue')
+                node_size.append(10)
+                node_text.append(f'Node: {name}')
+
+    fig.add_trace(go.Scatter(
+        x=node_x,
+        y=node_y,
+        mode='markers+text',
+        marker=dict(
+            size=node_size,
+            color=node_color,
+            line=dict(width=1, color='darkgray')
+        ),
+        text=[n.split(':')[-1].strip() if ':' in n else '' for n in node_text],
+        textposition='top center',
+        textfont=dict(size=8),
+        hovertext=node_text,
+        hoverinfo='text',
+        showlegend=False
+    ))
+
+    fig.update_layout(
+        showlegend=False,
+        hovermode='closest',
+        xaxis=dict(showgrid=False, zeroline=False, showticklabels=False),
+        yaxis=dict(showgrid=False, zeroline=False, showticklabels=False, scaleanchor='x'),
+        margin=dict(l=20, r=20, t=20, b=20),
+        height=500,
+        plot_bgcolor='white'
+    )
+
+    return fig
+
+
 if __name__ == '__main__':
     print("🚀 Starting Water Network Simulator with Simple Monitoring")
     print("✅ Simple dropdowns now work immediately!")
     print("📊 Clean charts update when you select elements")
     print("🗑️ Easy add/remove functionality")
+    print("🤖 RL Demo mode available!")
     app.run(debug=True, host="0.0.0.0")
         
