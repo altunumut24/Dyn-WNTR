@@ -28,6 +28,7 @@ import plotly.graph_objects as go
 import time
 import datetime
 import os
+import math
 import tempfile
 import base64
 import copy
@@ -259,6 +260,7 @@ def create_stores():
         dcc.Store(id='rl-demo-logs', data=[]),
         dcc.Store(id='rl-demo-network-loaded', data=False),
         dcc.Store(id='rl-demo-global-feats', data=None),
+        dcc.Store(id='rl-demo-episode-history', data=[]),  # Track episode stats: [{episode, steps, reward, success}]
         dcc.Interval(id='rl-demo-interval', interval=1000, n_intervals=0, disabled=True),
     ]
 
@@ -804,9 +806,9 @@ def create_rl_demo_content():
                                 dbc.Input(
                                     id='rl-demo-max-steps-input',
                                     type='number',
-                                    value=30,
+                                    value=100,
                                     min=10,
-                                    max=100
+                                    max=500
                                 )
                             ], width=3),
                             dbc.Col([
@@ -868,37 +870,6 @@ def create_rl_demo_content():
                 ])
             ], width=8),
             dbc.Col([
-                # Metrics Cards
-                dbc.Card([
-                    dbc.CardHeader(html.H5("Live Metrics")),
-                    dbc.CardBody([
-                        dbc.Row([
-                            dbc.Col([
-                                html.Div([
-                                    html.H6("Demand Satisfaction", className="text-muted"),
-                                    html.H3("--", id='rl-demo-satisfaction-display', className="text-success")
-                                ], className="text-center p-2 border rounded mb-2")
-                            ], width=12),
-                        ]),
-                        dbc.Row([
-                            dbc.Col([
-                                html.Div([
-                                    html.H6("Leak Rate", className="text-muted"),
-                                    html.H3("--", id='rl-demo-leak-rate-display', className="text-danger")
-                                ], className="text-center p-2 border rounded mb-2")
-                            ], width=12),
-                        ]),
-                        dbc.Row([
-                            dbc.Col([
-                                html.Div([
-                                    html.H6("Closed Pipes", className="text-muted"),
-                                    html.H3("--", id='rl-demo-closed-display', className="text-warning")
-                                ], className="text-center p-2 border rounded")
-                            ], width=12),
-                        ])
-                    ])
-                ], className="mb-3"),
-
                 # Legend
                 dbc.Card([
                     dbc.CardHeader(html.H6("Legend")),
@@ -947,6 +918,51 @@ def create_rl_demo_content():
                             },
                             children=[html.P("Waiting for demo to start...", className="text-muted")]
                         )
+                    ])
+                ])
+            ], width=12)
+        ], className="mb-4"),
+
+        # Performance Charts
+        dbc.Row([
+            dbc.Col([
+                dbc.Card([
+                    dbc.CardHeader(html.H5("📊 Performance Metrics", className="mb-0")),
+                    dbc.CardBody([
+                        dbc.Row([
+                            dbc.Col([
+                                html.Div([
+                                    html.H6("Success Rate", className="text-center text-muted"),
+                                    html.H2(id='rl-demo-success-rate', children="--", className="text-center text-success"),
+                                ], className="p-2 border rounded")
+                            ], width=3),
+                            dbc.Col([
+                                html.Div([
+                                    html.H6("Avg Episode Length", className="text-center text-muted"),
+                                    html.H2(id='rl-demo-avg-length', children="--", className="text-center text-info"),
+                                ], className="p-2 border rounded")
+                            ], width=3),
+                            dbc.Col([
+                                html.Div([
+                                    html.H6("Total Episodes", className="text-center text-muted"),
+                                    html.H2(id='rl-demo-total-episodes', children="0", className="text-center text-primary"),
+                                ], className="p-2 border rounded")
+                            ], width=3),
+                            dbc.Col([
+                                html.Div([
+                                    html.H6("Avg Reward", className="text-center text-muted"),
+                                    html.H2(id='rl-demo-avg-reward', children="--", className="text-center text-warning"),
+                                ], className="p-2 border rounded")
+                            ], width=3),
+                        ], className="mb-3"),
+                        dbc.Row([
+                            dbc.Col([
+                                dcc.Graph(id='rl-demo-performance-chart', style={'height': '250px'})
+                            ], width=6),
+                            dbc.Col([
+                                dcc.Graph(id='rl-demo-reward-chart', style={'height': '250px'})
+                            ], width=6),
+                        ])
                     ])
                 ])
             ], width=12)
@@ -3585,6 +3601,10 @@ def rl_demo_load_network(n_clicks, network_path):
         wn = env.simulation._wn
         num_nodes = len(list(wn.node_name_list))
         num_links = len(list(wn.link_name_list))
+        
+        # Store counts for metrics calculation
+        global_state['rl_demo_num_nodes'] = num_nodes
+        global_state['rl_demo_num_links'] = num_links
 
         # Create initial network visualization
         fig = create_rl_demo_visualization(wn, [], [], [], None)
@@ -3705,10 +3725,7 @@ def clear_rl_demo_logs(n_clicks):
      Output('rl-demo-step-display', 'children'),
      Output('rl-demo-reward-display', 'children'),
      Output('rl-demo-state-badge', 'children'),
-     Output('rl-demo-state-badge', 'color'),
-     Output('rl-demo-satisfaction-display', 'children'),
-     Output('rl-demo-leak-rate-display', 'children'),
-     Output('rl-demo-closed-display', 'children')],
+     Output('rl-demo-state-badge', 'color')],
     Input('rl-demo-interval', 'n_intervals'),
     [State('rl-demo-running', 'data'),
      State('rl-demo-state', 'data'),
@@ -3731,13 +3748,13 @@ def rl_demo_step(n_intervals, running, state, episode_count, step_count, total_r
     """Main RL Demo step - runs the state machine."""
 
     if not running:
-        return [no_update] * 20
+        return [no_update] * 17
 
     env = global_state.get('rl_demo_env')
     agent = global_state.get('rl_demo_agent')
 
     if env is None or agent is None:
-        return [no_update] * 20
+        return [no_update] * 17
 
     timestamp = datetime.datetime.now().strftime('%H:%M:%S')
     new_logs = list(logs) if logs else []
@@ -3796,10 +3813,7 @@ def rl_demo_step(n_intervals, running, state, episode_count, step_count, total_r
                 '0',
                 '0.00',
                 'ISOLATING',
-                state_colors['ISOLATING'],
-                '--',
-                'ACTIVE',
-                '0'
+                state_colors['ISOLATING']
             )
 
         elif state == 'ISOLATING':
@@ -3810,7 +3824,7 @@ def rl_demo_step(n_intervals, running, state, episode_count, step_count, total_r
             global_feats = global_state.get('rl_demo_global_feats')
 
             if state_arr is None:
-                return [no_update] * 20
+                return [no_update] * 17
 
             # Agent selects action (random with eps=1.0)
             action = agent.act(state_arr, edge_feats, edge_status, global_feats, eps=1.0)
@@ -3820,6 +3834,10 @@ def rl_demo_step(n_intervals, running, state, episode_count, step_count, total_r
             (next_state, next_edge_feats, next_edge_status, next_global_feats) = info.observation
             reward = info.reward
             done = info.done
+            
+            # Handle NaN reward (happens when simulation fails due to too many closed pipes)
+            if math.isnan(reward):
+                reward = -1.0  # Penalty for invalid state
 
             # Update global state
             global_state['rl_demo_state'] = next_state
@@ -3845,6 +3863,9 @@ def rl_demo_step(n_intervals, running, state, episode_count, step_count, total_r
             else:
                 new_logs.append(f"[{timestamp}] ACTION: No-op | reward={reward:.3f}")
 
+            # Handle NaN in total reward calculation
+            if math.isnan(total_reward):
+                total_reward = 0.0
             new_total_reward = total_reward + reward
             new_step_count = step_count + 1
 
@@ -3852,15 +3873,30 @@ def rl_demo_step(n_intervals, running, state, episode_count, step_count, total_r
             # Global feats: [frac_angry, avg_leak, frac_closed, wrong_iso, frac_stranded]
             leak_rate = next_global_feats[1] if len(next_global_feats) > 1 else 0
             demand_sat = 1.0 - next_global_feats[0] if len(next_global_feats) > 0 else 1.0
+            wrong_iso = next_global_feats[3] if len(next_global_feats) > 3 else 0
+            # Handle NaN values and clamp to valid ranges
+            if leak_rate is None or (isinstance(leak_rate, float) and math.isnan(leak_rate)):
+                leak_rate = 0.0
+            if demand_sat is None or (isinstance(demand_sat, float) and math.isnan(demand_sat)):
+                demand_sat = 1.0
+            if wrong_iso is None or (isinstance(wrong_iso, float) and math.isnan(wrong_iso)):
+                wrong_iso = 0.0
+            # Clamp values to valid ranges [0, 1]
+            leak_rate = max(0.0, min(1.0, float(leak_rate)))
+            demand_sat = max(0.0, min(1.0, float(demand_sat)))
+            wrong_iso = max(0.0, min(1.0, float(wrong_iso)))
+            # Handle NaN in total reward
+            if math.isnan(new_total_reward):
+                new_total_reward = 0.0
 
             leak_isolated = leak_rate < 0.01
 
             if leak_isolated or done:
                 next_state_machine = 'SUCCESS'
-                new_logs.append(f"[{timestamp}] SUCCESS: Leak isolated! Total reward: {new_total_reward:.2f}")
+                new_logs.append(f"[{timestamp}] SUCCESS: Leak isolated in {new_step_count} steps! Total reward: {new_total_reward:.2f}")
             elif new_step_count >= max_steps_config:
                 next_state_machine = 'FAILED'
-                new_logs.append(f"[{timestamp}] FAILED: Max steps reached. Total reward: {new_total_reward:.2f}")
+                new_logs.append(f"[{timestamp}] FAILED: Max steps ({new_step_count}) reached. Total reward: {new_total_reward:.2f}")
             else:
                 next_state_machine = 'ISOLATING'
 
@@ -3885,10 +3921,7 @@ def rl_demo_step(n_intervals, running, state, episode_count, step_count, total_r
                 str(new_step_count),
                 f'{new_total_reward:.2f}',
                 next_state_machine,
-                state_colors.get(next_state_machine, 'secondary'),
-                f'{demand_sat*100:.1f}%',
-                f'{leak_rate*100:.1f}%',
-                str(len(new_closed_links))
+                state_colors.get(next_state_machine, 'secondary')
             )
 
         elif state in ['SUCCESS', 'FAILED']:
@@ -3913,10 +3946,7 @@ def rl_demo_step(n_intervals, running, state, episode_count, step_count, total_r
                     '0',
                     '0.00',
                     'RESET',
-                    state_colors['RESET'],
-                    '--',
-                    '--',
-                    '0'
+                    state_colors['RESET']
                 )
             return (
                 state,
@@ -3935,15 +3965,14 @@ def rl_demo_step(n_intervals, running, state, episode_count, step_count, total_r
                 str(step_count),
                 f'{total_reward:.2f}',
                 state,
-                state_colors.get(state, 'secondary'),
-                no_update,
-                no_update,
-                no_update
+                state_colors.get(state, 'secondary')
             )
 
     except Exception as e:
         import traceback
+        print(f"RL Demo callback error: {e}")
         traceback.print_exc()
+        new_logs = logs if logs else []
         new_logs.append(f"[{timestamp}] ERROR: {str(e)}")
         return (
             'FAILED',
@@ -3962,13 +3991,10 @@ def rl_demo_step(n_intervals, running, state, episode_count, step_count, total_r
             str(step_count),
             f'{total_reward:.2f}',
             'ERROR',
-            'danger',
-            '--',
-            '--',
-            '--'
+            'danger'
         )
 
-    return [no_update] * 20
+    return [no_update] * 17
 
 
 def create_rl_demo_visualization(wn, leak_nodes, closed_links, demand_nodes, last_action_link):
@@ -4065,6 +4091,157 @@ def create_rl_demo_visualization(wn, leak_nodes, closed_links, demand_nodes, las
     )
 
     return fig
+
+
+# Update performance metrics display - parses logs directly for episode data
+@app.callback(
+    [Output('rl-demo-success-rate', 'children'),
+     Output('rl-demo-avg-length', 'children'),
+     Output('rl-demo-total-episodes', 'children'),
+     Output('rl-demo-avg-reward', 'children'),
+     Output('rl-demo-performance-chart', 'figure'),
+     Output('rl-demo-reward-chart', 'figure')],
+    [Input('rl-demo-logs', 'data')],
+    prevent_initial_call=True
+)
+def update_performance_metrics(logs: list):
+    """Update performance metrics and charts by parsing logs for episode data."""
+    import plotly.graph_objects as go
+    import re
+    
+    if not logs:
+        empty_fig = go.Figure()
+        empty_fig.update_layout(
+            title="Waiting for episodes...",
+            height=280,
+            margin=dict(l=40, r=20, t=70, b=40)
+        )
+        return "--", "--", "0", "--", empty_fig, empty_fig
+    
+    # Parse logs to extract episode data
+    history: list[dict] = []
+    for log in logs:
+        # Match SUCCESS or FAILED logs with reward
+        if 'SUCCESS:' in log or 'FAILED:' in log:
+            success = 'SUCCESS:' in log
+            # Extract reward from log like "SUCCESS: Leak isolated in 25 steps! Total reward: -15.23"
+            reward_match = re.search(r'Total reward: ([-\d.]+)', log)
+            reward = float(reward_match.group(1)) if reward_match else 0.0
+            
+            # Extract actual step count from log
+            # SUCCESS format: "SUCCESS: Leak isolated in {steps} steps!"
+            # FAILED format: "FAILED: Max steps ({steps}) reached."
+            steps_match = re.search(r'in (\d+) steps|steps \((\d+)\)', log)
+            if steps_match:
+                steps = int(steps_match.group(1) or steps_match.group(2))
+            else:
+                steps = 100  # Fallback to max if not found
+            
+            history.append({
+                'episode': len(history) + 1,
+                'steps': steps,
+                'reward': reward,
+                'success': success
+            })
+    
+    if not history:
+        empty_fig = go.Figure()
+        empty_fig.update_layout(
+            title="Waiting for episodes...",
+            height=280,
+            margin=dict(l=40, r=20, t=70, b=40)
+        )
+        return "--", "--", "0", "--", empty_fig, empty_fig
+    
+    # Calculate metrics
+    total_episodes: int = len(history)
+    successes: int = sum(1 for h in history if h.get('success'))
+    success_rate: float = (successes / total_episodes * 100) if total_episodes > 0 else 0
+    avg_length: float = sum(h.get('steps', 0) for h in history) / total_episodes if total_episodes > 0 else 0
+    avg_reward: float = sum(h.get('reward', 0) for h in history) / total_episodes if total_episodes > 0 else 0
+    
+    # Create success/failure chart
+    episodes: list[int] = [h.get('episode', i+1) for i, h in enumerate(history)]
+    success_cumulative: list[float] = []
+    running_successes: int = 0
+    for i, h in enumerate(history):
+        if h.get('success'):
+            running_successes += 1
+        success_cumulative.append(running_successes / (i + 1) * 100)
+    
+    perf_fig = go.Figure()
+    perf_fig.add_trace(go.Scatter(
+        x=episodes,
+        y=success_cumulative,
+        mode='lines+markers',
+        name='Success Rate %',
+        line=dict(color='#28a745', width=2),
+        marker=dict(size=6)
+    ))
+    perf_fig.add_trace(go.Bar(
+        x=episodes,
+        y=[h.get('steps', 0) for h in history],
+        name='Episode Length',
+        marker_color=['#28a745' if h.get('success') else '#dc3545' for h in history],
+        opacity=0.6,
+        yaxis='y2'
+    ))
+    perf_fig.update_layout(
+        title=dict(text="Success Rate & Episode Length", y=0.95, x=0.5, xanchor='center'),
+        xaxis_title="Episode",
+        yaxis=dict(title="Success Rate %", side='left', range=[0, 105]),
+        yaxis2=dict(title="Steps", side='right', overlaying='y', range=[0, max(h.get('steps', 1) for h in history) * 1.2]),
+        height=280,
+        margin=dict(l=50, r=50, t=70, b=40),
+        legend=dict(orientation='h', yanchor='bottom', y=1.08, x=0.5, xanchor='center'),
+        hovermode='x unified'
+    )
+    
+    # Create reward chart
+    rewards: list[float] = [h.get('reward', 0) for h in history]
+    reward_fig = go.Figure()
+    reward_fig.add_trace(go.Scatter(
+        x=episodes,
+        y=rewards,
+        mode='lines+markers',
+        name='Episode Reward',
+        line=dict(color='#ffc107', width=2),
+        marker=dict(
+            size=8,
+            color=['#28a745' if h.get('success') else '#dc3545' for h in history]
+        )
+    ))
+    # Add rolling average
+    if len(rewards) >= 3:
+        rolling_avg: list[float] = []
+        for i in range(len(rewards)):
+            start_idx: int = max(0, i - 4)
+            rolling_avg.append(sum(rewards[start_idx:i+1]) / (i - start_idx + 1))
+        reward_fig.add_trace(go.Scatter(
+            x=episodes,
+            y=rolling_avg,
+            mode='lines',
+            name='Rolling Avg (5)',
+            line=dict(color='#17a2b8', width=2, dash='dash')
+        ))
+    reward_fig.update_layout(
+        title=dict(text="Reward per Episode", y=0.95, x=0.5, xanchor='center'),
+        xaxis_title="Episode",
+        yaxis_title="Total Reward",
+        height=280,
+        margin=dict(l=50, r=20, t=70, b=40),
+        legend=dict(orientation='h', yanchor='bottom', y=1.08, x=0.5, xanchor='center'),
+        hovermode='x unified'
+    )
+    
+    return (
+        f"{success_rate:.1f}%",
+        f"{avg_length:.1f}",
+        str(total_episodes),
+        f"{avg_reward:.1f}",
+        perf_fig,
+        reward_fig
+    )
 
 
 if __name__ == '__main__':
