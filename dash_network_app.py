@@ -65,10 +65,10 @@ from modules.rl.envs.wdn_env import WDNEnv
 from wntr.network.elements import LinkStatus
 from wntr.sim.interactive_network_simulator import InteractiveWNTRSimulator
 
-# Import WNTR-RL environment (manager's latest code)
+# Import WNTR-RL environment (manager's latest code - Dyn-WNTR-GDRL-main)
 import sys
 import random
-wntr_rl_path = os.path.join(os.path.dirname(__file__), 'WNTR-RL')
+wntr_rl_path = os.path.join(os.path.dirname(__file__), 'Dyn-WNTR-GDRL-main')
 if wntr_rl_path not in sys.path:
     sys.path.insert(0, wntr_rl_path)
 from s2v_wdn_dqn.envs.wdn_env import WDNEnv as WDNEnvRL
@@ -169,7 +169,7 @@ global_state = {
     'rl_edge_status': None,
     'total_reward': 0.0,
 
-    # RL Demo mode (uses WNTR-RL environment)
+    # RL Demo mode (uses Dyn-WNTR-GDRL-main environment)
     'rl_demo_env': None,
     'rl_demo_agent': None,
     'rl_demo_state': None,
@@ -782,13 +782,17 @@ def create_rl_demo_content():
                                 dbc.Select(
                                     id='rl-demo-network-select',
                                     options=[
-                                        {"label": "10x10 Branched (Test)", "value": "WNTR-RL/10x10_branched.inp"},
-                                        {"label": "NET_2.inp", "value": "WNTR-RL/nodes_and_inps/NET_2.inp"},
-                                        {"label": "NET_3.inp", "value": "WNTR-RL/nodes_and_inps/NET_3.inp"},
-                                        {"label": "NET_4.inp", "value": "WNTR-RL/nodes_and_inps/NET_4.inp"},
-                                        {"label": "CSA Base Reduced", "value": "WNTR-RL/CSA_Base_reduced.inp"},
+                                        {"label": "20x20 Branched (Default)", "value": "Dyn-WNTR-GDRL-main/nodes_and_inps/20x20_branched.inp"},
+                                        {"label": "10x10 Grid", "value": "Dyn-WNTR-GDRL-main/nodes_and_inps/10x10.inp"},
+                                        {"label": "5x5 Grid", "value": "Dyn-WNTR-GDRL-main/nodes_and_inps/5x5.inp"},
+                                        {"label": "STAR6", "value": "Dyn-WNTR-GDRL-main/nodes_and_inps/STAR6.inp"},
+                                        {"label": "NET_2.inp", "value": "Dyn-WNTR-GDRL-main/nodes_and_inps/NET_2.inp"},
+                                        {"label": "NET_3.inp", "value": "Dyn-WNTR-GDRL-main/nodes_and_inps/NET_3.inp"},
+                                        {"label": "NET_4.inp", "value": "Dyn-WNTR-GDRL-main/nodes_and_inps/NET_4.inp"},
+                                        {"label": "L-TOWN Real", "value": "Dyn-WNTR-GDRL-main/nodes_and_inps/L-TOWN_Real.inp"},
+                                        {"label": "CSA Base Reduced", "value": "Dyn-WNTR-GDRL-main/nodes_and_inps/CSA_Base_reduced.inp"},
                                     ],
-                                    value="WNTR-RL/10x10_branched.inp"
+                                    value="Dyn-WNTR-GDRL-main/nodes_and_inps/20x20_branched.inp"
                                 )
                             ], width=4),
                             dbc.Col([
@@ -3580,12 +3584,12 @@ def update_batch_event_history(batch_events, applied_events, current_time):
     prevent_initial_call=True
 )
 def rl_demo_load_network(n_clicks, network_path):
-    """Load network for RL Demo mode using WNTR-RL environment."""
+    """Load network for RL Demo mode using Dyn-WNTR-GDRL-main environment."""
     if not n_clicks:
         return no_update, no_update, no_update, no_update, no_update
 
     try:
-        # Create environment using WNTR-RL
+        # Create environment using Dyn-WNTR-GDRL-main
         env = WDNEnvRL(
             simulation_file_path=network_path,
             normalize_reward=True,
@@ -3826,8 +3830,8 @@ def rl_demo_step(n_intervals, running, state, episode_count, step_count, total_r
             if state_arr is None:
                 return [no_update] * 17
 
-            # Agent selects action (random with eps=1.0)
-            action = agent.act(state_arr, edge_feats, edge_status, global_feats, eps=1.0)
+            # Agent selects action (training=True for exploration mode)
+            action = agent.act(state_arr, edge_feats, edge_status, global_feats, training=True)
 
             # Execute step
             info = env.step(action)

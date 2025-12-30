@@ -1,0 +1,394 @@
+@@@@ Added leak at J57 @@@
+@@@@ Added demand at J52 @@@
+@@@@ Added demand at J96 @@@
+@@@@ Added demand at J33 @@@
+Action taken: 136 -- no-op=147
+Current status: P87_88->Open (Closed = Closed, open = Open) 
+Action: P87_88 close
+Average leak satisfaction: 1.0000000000000087, Average Demand Satisfaction: 1.0
+  Leak at J57: area=1.0, demand=1.0/0.5502238909107603 = 1.0000000000000087, status=1.0
+Leaking Nodes (1): [('J57', 1.0)]
+Unsatisfied Nodes (0): [] 
+Demanding nodes (3): ['J52', 'J96', 'J33'] 
+  Demand at J52: expected=0.1, satisfied=1.0000000003040963
+  Demand at J96: expected=0.1, satisfied=1.0000000003040963
+  Demand at J33: expected=0.1, satisfied=1.0000000003040963
+Reward components -- average_leak_satisfaction: 1.0000, average_demand_satisfaction: 1.0000, frac_closed_edges: 0.0068, frac_wrong_isolated: 0.0000, frac_stranded: 0.0000, shaping: -0.0007, early_progress: 0/1 => reward: -0.7619
+Next Step: Reward: -0.7618768507786485, Done: False
+Action taken: 53 -- no-op=147
+Current status: P34_44->Open (Closed = Closed, open = Open) 
+Action: P34_44 close
+Average leak satisfaction: 1.0000000000000087, Average Demand Satisfaction: 1.0
+  Leak at J57: area=1.0, demand=1.0/0.5502238907449273 = 1.0000000000000087, status=1.0
+Leaking Nodes (1): [('J57', 1.0)]
+Unsatisfied Nodes (0): [] 
+Demanding nodes (3): ['J52', 'J96', 'J33'] 
+  Demand at J52: expected=0.1, satisfied=1.0000000003040963
+  Demand at J96: expected=0.1, satisfied=1.0000000003040963
+  Demand at J33: expected=0.1, satisfied=1.0000000003040963
+Reward components -- average_leak_satisfaction: 1.0000, average_demand_satisfaction: 1.0000, frac_closed_edges: 0.0136, frac_wrong_isolated: 0.0000, frac_stranded: 0.0000, shaping: -0.0007, early_progress: 0/1 => reward: -0.7619
+Next Step: Reward: -0.7618739967253235, Done: False
+Action taken: 144 -- no-op=147
+Current status: P95_96->Open (Closed = Closed, open = Open) 
+Action: P95_96 close
+Average leak satisfaction: 1.0000000000000084, Average Demand Satisfaction: 1.0
+  Leak at J57: area=1.0, demand=1.0/0.5502238907448411 = 1.0000000000000084, status=1.0
+Leaking Nodes (1): [('J57', 1.0)]
+Unsatisfied Nodes (0): [] 
+Demanding nodes (3): ['J52', 'J96', 'J33'] 
+  Demand at J52: expected=0.1, satisfied=1.0000000003040963
+  Demand at J96: expected=0.1, satisfied=1.0000000003040963
+  Demand at J33: expected=0.1, satisfied=1.0000000003040963
+Reward components -- average_leak_satisfaction: 1.0000, average_demand_satisfaction: 1.0000, frac_closed_edges: 0.0204, frac_wrong_isolated: 0.0101, frac_stranded: 0.0000, shaping: -0.0027, early_progress: 0/1 => reward: -0.7627
+Next Step: Reward: -0.7627089696169411, Done: False
+Action taken: 118 -- no-op=147
+Current status: P75_76->Open (Closed = Closed, open = Open) 
+Action: P75_76 close
+Average leak satisfaction: 1.0000000000000087, Average Demand Satisfaction: 1.0
+  Leak at J57: area=1.0, demand=1.0/0.5502238908089828 = 1.0000000000000087, status=1.0
+Leaking Nodes (1): [('J57', 1.0)]
+Unsatisfied Nodes (0): [] 
+Demanding nodes (3): ['J52', 'J96', 'J33'] 
+  Demand at J52: expected=0.1, satisfied=1.0000000003040963
+  Demand at J96: expected=0.1, satisfied=1.0000000003040963
+  Demand at J33: expected=0.1, satisfied=1.0000000003040963
+Reward components -- average_leak_satisfaction: 1.0000, average_demand_satisfaction: 1.0000, frac_closed_edges: 0.0272, frac_wrong_isolated: 0.0101, frac_stranded: 0.0000, shaping: -0.0006, early_progress: 0/1 => reward: -0.7619
+Next Step: Reward: -0.7618598125063162, Done: False
+Action taken: 75 -- no-op=147
+Current status: P47_48->Open (Closed = Closed, open = Open) 
+Action: P47_48 close
+Average leak satisfaction: 1.0000000000000087, Average Demand Satisfaction: 1.0
+  Leak at J57: area=1.0, demand=1.0/0.5502238908200416 = 1.0000000000000087, status=1.0
+Leaking Nodes (1): [('J57', 1.0)]
+Unsatisfied Nodes (0): [] 
+Demanding nodes (3): ['J52', 'J96', 'J33'] 
+  Demand at J52: expected=0.1, satisfied=1.0000000003040963
+  Demand at J96: expected=0.1, satisfied=1.0000000003040963
+  Demand at J33: expected=0.1, satisfied=1.0000000003040963
+Reward components -- average_leak_satisfaction: 1.0000, average_demand_satisfaction: 1.0000, frac_closed_edges: 0.0340, frac_wrong_isolated: 0.0101, frac_stranded: 0.0000, shaping: -0.0006, early_progress: 0/1 => reward: -0.7619
+Next Step: Reward: -0.76185695827638, Done: False
+Action taken: 59 -- no-op=147
+Current status: P38_39->Open (Closed = Closed, open = Open) 
+Action: P38_39 close
+Average leak satisfaction: 1.0000000000000087, Average Demand Satisfaction: 1.0
+  Leak at J57: area=1.0, demand=1.0/0.5502238907987688 = 1.0000000000000087, status=1.0
+Leaking Nodes (1): [('J57', 1.0)]
+Unsatisfied Nodes (0): [] 
+Demanding nodes (3): ['J52', 'J96', 'J33'] 
+  Demand at J52: expected=0.1, satisfied=1.0000000003040963
+  Demand at J96: expected=0.1, satisfied=1.0000000003040963
+  Demand at J33: expected=0.1, satisfied=1.0000000003040963
+Reward components -- average_leak_satisfaction: 1.0000, average_demand_satisfaction: 1.0000, frac_closed_edges: 0.0408, frac_wrong_isolated: 0.0101, frac_stranded: 0.0000, shaping: -0.0006, early_progress: 0/1 => reward: -0.7619
+Next Step: Reward: -0.7618541040168585, Done: False
+Action taken: 138 -- no-op=147
+Current status: P88_98->Open (Closed = Closed, open = Open) 
+Action: P88_98 close
+Average leak satisfaction: 1.0000000000000084, Average Demand Satisfaction: 1.0
+  Leak at J57: area=1.0, demand=1.0/0.5502238907441753 = 1.0000000000000084, status=1.0
+Leaking Nodes (1): [('J57', 1.0)]
+Unsatisfied Nodes (0): [] 
+Demanding nodes (3): ['J52', 'J96', 'J33'] 
+  Demand at J52: expected=0.1, satisfied=1.0000000003040963
+  Demand at J96: expected=0.1, satisfied=1.0000000003040963
+  Demand at J33: expected=0.1, satisfied=1.0000000003040963
+Reward components -- average_leak_satisfaction: 1.0000, average_demand_satisfaction: 1.0000, frac_closed_edges: 0.0476, frac_wrong_isolated: 0.0101, frac_stranded: 0.0000, shaping: -0.0006, early_progress: 0/1 => reward: -0.7619
+Next Step: Reward: -0.7618512497277513, Done: False
+Action taken: 30 -- no-op=147
+Current status: P22_23->Open (Closed = Closed, open = Open) 
+Action: P22_23 close
+Average leak satisfaction: 1.0000000000000084, Average Demand Satisfaction: 1.0
+  Leak at J57: area=1.0, demand=1.0/0.5502238907461411 = 1.0000000000000084, status=1.0
+Leaking Nodes (1): [('J57', 1.0)]
+Unsatisfied Nodes (0): [] 
+Demanding nodes (3): ['J52', 'J96', 'J33'] 
+  Demand at J52: expected=0.1, satisfied=1.0000000003040963
+  Demand at J96: expected=0.1, satisfied=1.0000000003040963
+  Demand at J33: expected=0.1, satisfied=1.0000000003040963
+Reward components -- average_leak_satisfaction: 1.0000, average_demand_satisfaction: 1.0000, frac_closed_edges: 0.0544, frac_wrong_isolated: 0.0101, frac_stranded: 0.0000, shaping: -0.0006, early_progress: 0/1 => reward: -0.7618
+Next Step: Reward: -0.7618483954090585, Done: False
+Action taken: 130 -- no-op=147
+Current status: P83_93->Open (Closed = Closed, open = Open) 
+Action: P83_93 close
+Average leak satisfaction: 1.0000000000000084, Average Demand Satisfaction: 1.0
+  Leak at J57: area=1.0, demand=1.0/0.5502238907399758 = 1.0000000000000084, status=1.0
+Leaking Nodes (1): [('J57', 1.0)]
+Unsatisfied Nodes (0): [] 
+Demanding nodes (3): ['J52', 'J96', 'J33'] 
+  Demand at J52: expected=0.1, satisfied=1.0000000003040963
+  Demand at J96: expected=0.1, satisfied=1.0000000003040963
+  Demand at J33: expected=0.1, satisfied=1.0000000003040963
+Reward components -- average_leak_satisfaction: 1.0000, average_demand_satisfaction: 1.0000, frac_closed_edges: 0.0612, frac_wrong_isolated: 0.0101, frac_stranded: 0.0000, shaping: -0.0006, early_progress: 0/1 => reward: -0.7618
+Next Step: Reward: -0.7618455410607797, Done: False
+Action taken: 118 -- no-op=147
+Current status: P75_76->Closed (Closed = Closed, open = Open) 
+Action: P75_76 open
+Average leak satisfaction: 1.0000000000000087, Average Demand Satisfaction: 1.0
+  Leak at J57: area=1.0, demand=1.0/0.5502238906732794 = 1.0000000000000087, status=1.0
+Leaking Nodes (1): [('J57', 1.0)]
+Unsatisfied Nodes (0): [] 
+Demanding nodes (3): ['J52', 'J96', 'J33'] 
+  Demand at J52: expected=0.1, satisfied=1.0000000003040963
+  Demand at J96: expected=0.1, satisfied=1.0000000003040963
+  Demand at J33: expected=0.1, satisfied=1.0000000003040963
+Reward components -- average_leak_satisfaction: 1.0000, average_demand_satisfaction: 1.0000, frac_closed_edges: 0.0544, frac_wrong_isolated: 0.0101, frac_stranded: 0.0000, shaping: 0.0008, early_progress: 0/1 => reward: -0.7613
+Next Step: Reward: -0.7612769367313384, Done: False
+Action taken: 94 -- no-op=147
+Current status: P59_69->Open (Closed = Closed, open = Open) 
+Action: P59_69 close
+Average leak satisfaction: 1.0000000000000087, Average Demand Satisfaction: 1.0
+  Leak at J57: area=1.0, demand=1.0/0.5502238906476424 = 1.0000000000000087, status=1.0
+Leaking Nodes (1): [('J57', 1.0)]
+Unsatisfied Nodes (0): [] 
+Demanding nodes (3): ['J52', 'J96', 'J33'] 
+  Demand at J52: expected=0.1, satisfied=1.0000000003040963
+  Demand at J96: expected=0.1, satisfied=1.0000000003040963
+  Demand at J33: expected=0.1, satisfied=1.0000000003040963
+Reward components -- average_leak_satisfaction: 1.0000, average_demand_satisfaction: 1.0000, frac_closed_edges: 0.0612, frac_wrong_isolated: 0.0101, frac_stranded: 0.0000, shaping: -0.0006, early_progress: 0/1 => reward: -0.7618
+Next Step: Reward: -0.7618455410607798, Done: False
+Action taken: 16 -- no-op=147
+Current status: P11_21->Open (Closed = Closed, open = Open) 
+Action: P11_21 close
+Average leak satisfaction: 1.0000000000000087, Average Demand Satisfaction: 1.0
+  Leak at J57: area=1.0, demand=1.0/0.5502238906394682 = 1.0000000000000087, status=1.0
+Leaking Nodes (1): [('J57', 1.0)]
+Unsatisfied Nodes (0): [] 
+Demanding nodes (3): ['J52', 'J96', 'J33'] 
+  Demand at J52: expected=0.1, satisfied=1.0000000003040963
+  Demand at J96: expected=0.1, satisfied=1.0000000003040963
+  Demand at J33: expected=0.1, satisfied=1.0000000003040963
+Reward components -- average_leak_satisfaction: 1.0000, average_demand_satisfaction: 1.0000, frac_closed_edges: 0.0680, frac_wrong_isolated: 0.0101, frac_stranded: 0.0000, shaping: -0.0006, early_progress: 0/1 => reward: -0.7618
+Next Step: Reward: -0.7618426866829148, Done: False
+Action taken: 23 -- no-op=147
+Current status: P16_17->Open (Closed = Closed, open = Open) 
+Action: P16_17 close
+Average leak satisfaction: 1.0000000000000084, Average Demand Satisfaction: 1.0
+  Leak at J57: area=1.0, demand=1.0/0.5502238906191073 = 1.0000000000000084, status=1.0
+Leaking Nodes (1): [('J57', 1.0)]
+Unsatisfied Nodes (0): [] 
+Demanding nodes (3): ['J52', 'J96', 'J33'] 
+  Demand at J52: expected=0.1, satisfied=1.0000000003040963
+  Demand at J96: expected=0.1, satisfied=1.0000000003040963
+  Demand at J33: expected=0.1, satisfied=1.0000000003040963
+Reward components -- average_leak_satisfaction: 1.0000, average_demand_satisfaction: 1.0000, frac_closed_edges: 0.0748, frac_wrong_isolated: 0.0101, frac_stranded: 0.0000, shaping: -0.0006, early_progress: 0/1 => reward: -0.7618
+Next Step: Reward: -0.7618398322754634, Done: False
+Action taken: 63 -- no-op=147
+Current status: P40_50->Open (Closed = Closed, open = Open) 
+Action: P40_50 close
+Average leak satisfaction: 1.0000000000000087, Average Demand Satisfaction: 1.0
+  Leak at J57: area=1.0, demand=1.0/0.5502238905314135 = 1.0000000000000087, status=1.0
+Leaking Nodes (1): [('J57', 1.0)]
+Unsatisfied Nodes (0): [] 
+Demanding nodes (3): ['J52', 'J96', 'J33'] 
+  Demand at J52: expected=0.1, satisfied=1.0000000003040963
+  Demand at J96: expected=0.1, satisfied=1.0000000003040963
+  Demand at J33: expected=0.1, satisfied=1.0000000003040963
+Reward components -- average_leak_satisfaction: 1.0000, average_demand_satisfaction: 1.0000, frac_closed_edges: 0.0816, frac_wrong_isolated: 0.0101, frac_stranded: 0.0000, shaping: -0.0006, early_progress: 0/1 => reward: -0.7618
+Next Step: Reward: -0.7618369778384256, Done: False
+Action taken: 84 -- no-op=147
+Current status: P53_63->Open (Closed = Closed, open = Open) 
+Action: P53_63 close
+Average leak satisfaction: 1.0000000000000089, Average Demand Satisfaction: 1.0
+  Leak at J57: area=1.0, demand=1.0/0.5502238895754378 = 1.0000000000000089, status=1.0
+Leaking Nodes (1): [('J57', 1.0)]
+Unsatisfied Nodes (0): [] 
+Demanding nodes (3): ['J52', 'J96', 'J33'] 
+  Demand at J52: expected=0.1, satisfied=1.0000000003040963
+  Demand at J96: expected=0.1, satisfied=1.0000000003040963
+  Demand at J33: expected=0.1, satisfied=1.0000000003040963
+Reward components -- average_leak_satisfaction: 1.0000, average_demand_satisfaction: 1.0000, frac_closed_edges: 0.0884, frac_wrong_isolated: 0.0101, frac_stranded: 0.0000, shaping: -0.0006, early_progress: 0/1 => reward: -0.7618
+Next Step: Reward: -0.761834123371801, Done: False
+Action taken: 45 -- no-op=147
+Current status: P30_40->Open (Closed = Closed, open = Open) 
+Action: P30_40 close
+Average leak satisfaction: 1.0000000000000089, Average Demand Satisfaction: 1.0
+  Leak at J57: area=1.0, demand=1.0/0.5502238895465269 = 1.0000000000000089, status=1.0
+Leaking Nodes (1): [('J57', 1.0)]
+Unsatisfied Nodes (0): [] 
+Demanding nodes (3): ['J52', 'J96', 'J33'] 
+  Demand at J52: expected=0.1, satisfied=1.0000000003040963
+  Demand at J96: expected=0.1, satisfied=1.0000000003040963
+  Demand at J33: expected=0.1, satisfied=1.0000000003040963
+Reward components -- average_leak_satisfaction: 1.0000, average_demand_satisfaction: 1.0000, frac_closed_edges: 0.0952, frac_wrong_isolated: 0.0101, frac_stranded: 0.0000, shaping: -0.0006, early_progress: 0/1 => reward: -0.7618
+Next Step: Reward: -0.7618312688755893, Done: False
+Action taken: 56 -- no-op=147
+Current status: P36_46->Open (Closed = Closed, open = Open) 
+Action: P36_46 close
+Average leak satisfaction: 1.000000000000009, Average Demand Satisfaction: 1.0
+  Leak at J57: area=1.0, demand=1.0/0.5502238885501739 = 1.000000000000009, status=1.0
+Leaking Nodes (1): [('J57', 1.0)]
+Unsatisfied Nodes (0): [] 
+Demanding nodes (3): ['J52', 'J96', 'J33'] 
+  Demand at J52: expected=0.1, satisfied=1.0000000003040963
+  Demand at J96: expected=0.1, satisfied=1.0000000003040963
+  Demand at J33: expected=0.1, satisfied=1.0000000003040963
+Reward components -- average_leak_satisfaction: 1.0000, average_demand_satisfaction: 1.0000, frac_closed_edges: 0.1020, frac_wrong_isolated: 0.0101, frac_stranded: 0.0000, shaping: -0.0006, early_progress: 0/1 => reward: -0.7618
+Next Step: Reward: -0.7618284143497907, Done: False
+Action taken: 146 -- no-op=147
+Current status: P97_98->Open (Closed = Closed, open = Open) 
+Action: P97_98 close
+Average leak satisfaction: 1.000000000000009, Average Demand Satisfaction: 1.0
+  Leak at J57: area=1.0, demand=1.0/0.5502238885501666 = 1.000000000000009, status=1.0
+Leaking Nodes (1): [('J57', 1.0)]
+Unsatisfied Nodes (0): [] 
+Demanding nodes (3): ['J52', 'J96', 'J33'] 
+  Demand at J52: expected=0.1, satisfied=1.0000000003040963
+  Demand at J96: expected=0.1, satisfied=1.0000000003040963
+  Demand at J33: expected=0.1, satisfied=1.0000000003040963
+Reward components -- average_leak_satisfaction: 1.0000, average_demand_satisfaction: 1.0000, frac_closed_edges: 0.1088, frac_wrong_isolated: 0.0202, frac_stranded: 0.0000, shaping: -0.0026, early_progress: 0/1 => reward: -0.7627
+Next Step: Reward: -0.7626635255425547, Done: False
+Action taken: 19 -- no-op=147
+Current status: P13_23->Open (Closed = Closed, open = Open) 
+Action: P13_23 close
+Average leak satisfaction: 1.0000000000000093, Average Demand Satisfaction: 1.0
+  Leak at J57: area=1.0, demand=1.0/0.5502238885444489 = 1.0000000000000093, status=1.0
+Leaking Nodes (1): [('J57', 1.0)]
+Unsatisfied Nodes (0): [] 
+Demanding nodes (3): ['J52', 'J96', 'J33'] 
+  Demand at J52: expected=0.1, satisfied=1.0000000003040963
+  Demand at J96: expected=0.1, satisfied=1.0000000003040963
+  Demand at J33: expected=0.1, satisfied=1.0000000003040963
+Reward components -- average_leak_satisfaction: 1.0000, average_demand_satisfaction: 1.0000, frac_closed_edges: 0.1156, frac_wrong_isolated: 0.0202, frac_stranded: 0.0000, shaping: -0.0005, early_progress: 0/1 => reward: -0.7618
+Next Step: Reward: -0.761814227782682, Done: False
+Action taken: 127 -- no-op=147
+Current status: P81_91->Open (Closed = Closed, open = Open) 
+Action: P81_91 close
+Average leak satisfaction: 1.000000000000009, Average Demand Satisfaction: 1.0
+  Leak at J57: area=1.0, demand=1.0/0.5502238885452293 = 1.000000000000009, status=1.0
+Leaking Nodes (1): [('J57', 1.0)]
+Unsatisfied Nodes (0): [] 
+Demanding nodes (3): ['J52', 'J96', 'J33'] 
+  Demand at J52: expected=0.1, satisfied=1.0000000003040963
+  Demand at J96: expected=0.1, satisfied=1.0000000003040963
+  Demand at J33: expected=0.1, satisfied=1.0000000003040963
+Reward components -- average_leak_satisfaction: 1.0000, average_demand_satisfaction: 1.0000, frac_closed_edges: 0.1224, frac_wrong_isolated: 0.0303, frac_stranded: 0.0000, shaping: -0.0025, early_progress: 0/1 => reward: -0.7626
+Next Step: Reward: -0.7626493820171212, Done: False
+Action taken: 22 -- no-op=147
+Current status: P15_25->Open (Closed = Closed, open = Open) 
+Action: P15_25 close
+Average leak satisfaction: 1.0000000000000093, Average Demand Satisfaction: 1.0
+  Leak at J57: area=1.0, demand=1.0/0.5502238885405352 = 1.0000000000000093, status=1.0
+Leaking Nodes (1): [('J57', 1.0)]
+Unsatisfied Nodes (0): [] 
+Demanding nodes (3): ['J52', 'J96', 'J33'] 
+  Demand at J52: expected=0.1, satisfied=1.0000000003040963
+  Demand at J96: expected=0.1, satisfied=1.0000000003040963
+  Demand at J33: expected=0.1, satisfied=1.0000000003040963
+Reward components -- average_leak_satisfaction: 1.0000, average_demand_satisfaction: 1.0000, frac_closed_edges: 0.1293, frac_wrong_isolated: 0.0303, frac_stranded: 0.0000, shaping: -0.0005, early_progress: 0/1 => reward: -0.7618
+Next Step: Reward: -0.7618000404848043, Done: False
+Action taken: 3 -- no-op=147
+Current status: P12_2->Open (Closed = Closed, open = Open) 
+Action: P12_2 close
+Average leak satisfaction: 1.000000000000009, Average Demand Satisfaction: 1.0
+  Leak at J57: area=1.0, demand=1.0/0.5502238885342504 = 1.000000000000009, status=1.0
+Leaking Nodes (1): [('J57', 1.0)]
+Unsatisfied Nodes (0): [] 
+Demanding nodes (3): ['J52', 'J96', 'J33'] 
+  Demand at J52: expected=0.1, satisfied=1.0000000003040963
+  Demand at J96: expected=0.1, satisfied=1.0000000003040963
+  Demand at J33: expected=0.1, satisfied=1.0000000003040963
+Reward components -- average_leak_satisfaction: 1.0000, average_demand_satisfaction: 1.0000, frac_closed_edges: 0.1361, frac_wrong_isolated: 0.0303, frac_stranded: 0.0000, shaping: -0.0005, early_progress: 0/1 => reward: -0.7618
+Next Step: Reward: -0.7617971856353271, Done: False
+Action taken: 134 -- no-op=147
+Current status: P86_87->Open (Closed = Closed, open = Open) 
+Action: P86_87 close
+Average leak satisfaction: 1.0000000000000102, Average Demand Satisfaction: 1.0
+  Leak at J57: area=1.0, demand=1.0/0.5502238844501348 = 1.0000000000000102, status=1.0
+Leaking Nodes (1): [('J57', 1.0)]
+Unsatisfied Nodes (0): [] 
+Demanding nodes (3): ['J52', 'J96', 'J33'] 
+  Demand at J52: expected=0.1, satisfied=1.0000000003040963
+  Demand at J96: expected=0.1, satisfied=1.0000000003040963
+  Demand at J33: expected=0.1, satisfied=1.0000000003040963
+Reward components -- average_leak_satisfaction: 1.0000, average_demand_satisfaction: 1.0000, frac_closed_edges: 0.1429, frac_wrong_isolated: 0.0303, frac_stranded: 0.0000, shaping: -0.0005, early_progress: 0/1 => reward: -0.7618
+Next Step: Reward: -0.761794330756261, Done: False
+Action taken: 28 -- no-op=147
+Current status: P20_30->Open (Closed = Closed, open = Open) 
+Action: P20_30 close
+Average leak satisfaction: 1.0000000000000102, Average Demand Satisfaction: 1.0
+  Leak at J57: area=1.0, demand=1.0/0.5502238844419777 = 1.0000000000000102, status=1.0
+Leaking Nodes (1): [('J57', 1.0)]
+Unsatisfied Nodes (0): [] 
+Demanding nodes (3): ['J52', 'J96', 'J33'] 
+  Demand at J52: expected=0.1, satisfied=1.0000000003040963
+  Demand at J96: expected=0.1, satisfied=1.0000000003040963
+  Demand at J33: expected=0.1, satisfied=1.0000000003040963
+Reward components -- average_leak_satisfaction: 1.0000, average_demand_satisfaction: 1.0000, frac_closed_edges: 0.1497, frac_wrong_isolated: 0.0303, frac_stranded: 0.0000, shaping: -0.0005, early_progress: 0/1 => reward: -0.7618
+Next Step: Reward: -0.7617914758476046, Done: False
+Action taken: 42 -- no-op=147
+Current status: P28_38->Open (Closed = Closed, open = Open) 
+Action: P28_38 close
+Average leak satisfaction: 1.0000000000000102, Average Demand Satisfaction: 1.0
+  Leak at J57: area=1.0, demand=1.0/0.5502238844184049 = 1.0000000000000102, status=1.0
+Leaking Nodes (1): [('J57', 1.0)]
+Unsatisfied Nodes (0): [] 
+Demanding nodes (3): ['J52', 'J96', 'J33'] 
+  Demand at J52: expected=0.1, satisfied=1.0000000003040963
+  Demand at J96: expected=0.1, satisfied=1.0000000003040963
+  Demand at J33: expected=0.1, satisfied=1.0000000003040963
+Reward components -- average_leak_satisfaction: 1.0000, average_demand_satisfaction: 1.0000, frac_closed_edges: 0.1565, frac_wrong_isolated: 0.0303, frac_stranded: 0.0000, shaping: -0.0005, early_progress: 0/1 => reward: -0.7618
+Next Step: Reward: -0.7617886209093585, Done: False
+Action taken: 9 -- no-op=147
+Current status: P6_7->Open (Closed = Closed, open = Open) 
+Action: P6_7 close
+Average leak satisfaction: 1.0000000000000102, Average Demand Satisfaction: 1.0
+  Leak at J57: area=1.0, demand=1.0/0.5502238842041633 = 1.0000000000000102, status=1.0
+Leaking Nodes (1): [('J57', 1.0)]
+Unsatisfied Nodes (0): [] 
+Demanding nodes (3): ['J52', 'J96', 'J33'] 
+  Demand at J52: expected=0.1, satisfied=1.0000000003040963
+  Demand at J96: expected=0.1, satisfied=1.0000000003040963
+  Demand at J33: expected=0.1, satisfied=1.0000000003040963
+Reward components -- average_leak_satisfaction: 1.0000, average_demand_satisfaction: 1.0000, frac_closed_edges: 0.1633, frac_wrong_isolated: 0.0303, frac_stranded: 0.0000, shaping: -0.0005, early_progress: 0/1 => reward: -0.7618
+Next Step: Reward: -0.7617857659415223, Done: False
+Action taken: 53 -- no-op=147
+Current status: P34_44->Closed (Closed = Closed, open = Open) 
+Action: P34_44 open
+Average leak satisfaction: 1.00000000000001, Average Demand Satisfaction: 1.0
+  Leak at J57: area=1.0, demand=1.0/0.5502238851462955 = 1.00000000000001, status=1.0
+Leaking Nodes (1): [('J57', 1.0)]
+Unsatisfied Nodes (0): [] 
+Demanding nodes (3): ['J52', 'J96', 'J33'] 
+  Demand at J52: expected=0.1, satisfied=1.0000000003040963
+  Demand at J96: expected=0.1, satisfied=1.0000000003040963
+  Demand at J33: expected=0.1, satisfied=1.0000000003040963
+Reward components -- average_leak_satisfaction: 1.0000, average_demand_satisfaction: 1.0000, frac_closed_edges: 0.1565, frac_wrong_isolated: 0.0303, frac_stranded: 0.0000, shaping: 0.0009, early_progress: 0/1 => reward: -0.7612
+Next Step: Reward: -0.7612170382386014, Done: False
+Action taken: 102 -- no-op=147
+Current status: P64_74->Open (Closed = Closed, open = Open) 
+Action: P64_74 close
+Average leak satisfaction: 1.0000000000000104, Average Demand Satisfaction: 1.0
+  Leak at J57: area=1.0, demand=1.0/0.5502238834063261 = 1.0000000000000104, status=1.0
+Leaking Nodes (1): [('J57', 1.0)]
+Unsatisfied Nodes (0): [] 
+Demanding nodes (3): ['J52', 'J96', 'J33'] 
+  Demand at J52: expected=0.1, satisfied=1.0000000003040963
+  Demand at J96: expected=0.1, satisfied=1.0000000003040963
+  Demand at J33: expected=0.1, satisfied=1.0000000003040963
+Reward components -- average_leak_satisfaction: 1.0000, average_demand_satisfaction: 1.0000, frac_closed_edges: 0.1633, frac_wrong_isolated: 0.0303, frac_stranded: 0.0000, shaping: -0.0005, early_progress: 0/1 => reward: -0.7618
+Next Step: Reward: -0.7617857659415224, Done: False
+Action taken: 52 -- no-op=147
+Current status: P34_35->Open (Closed = Closed, open = Open) 
+Action: P34_35 close
+Average leak satisfaction: 1.0000000000000107, Average Demand Satisfaction: 1.0
+  Leak at J57: area=1.0, demand=1.0/0.5502238829970879 = 1.0000000000000107, status=1.0
+Leaking Nodes (1): [('J57', 1.0)]
+Unsatisfied Nodes (0): [] 
+Demanding nodes (3): ['J52', 'J96', 'J33'] 
+  Demand at J52: expected=0.1, satisfied=1.0000000003040963
+  Demand at J96: expected=0.1, satisfied=1.0000000003040963
+  Demand at J33: expected=0.1, satisfied=1.0000000003040963
+Reward components -- average_leak_satisfaction: 1.0000, average_demand_satisfaction: 1.0000, frac_closed_edges: 0.1701, frac_wrong_isolated: 0.0303, frac_stranded: 0.0000, shaping: -0.0004, early_progress: 0/1 => reward: -0.7618
+Next Step: Reward: -0.7617829109440959, Done: False
+Action taken: 28 -- no-op=147
+Current status: P20_30->Closed (Closed = Closed, open = Open) 
+Action: P20_30 open
+Average leak satisfaction: 1.0000000000000104, Average Demand Satisfaction: 1.0
+  Leak at J57: area=1.0, demand=1.0/0.5502238829970174 = 1.0000000000000104, status=1.0
+Leaking Nodes (1): [('J57', 1.0)]
+Unsatisfied Nodes (0): [] 
+Demanding nodes (3): ['J52', 'J96', 'J33'] 
+  Demand at J52: expected=0.1, satisfied=1.0000000003040963
+  Demand at J96: expected=0.1, satisfied=1.0000000003040963
+  Demand at J33: expected=0.1, satisfied=1.0000000003040963
+Reward components -- average_leak_satisfaction: 1.0000, average_demand_satisfaction: 1.0000, frac_closed_edges: 0.1633, frac_wrong_isolated: 0.0303, frac_stranded: 0.0000, shaping: 0.0009, early_progress: 0/1 => reward: -0.7612
+Next Step: Reward: -0.7612141773488162, Done: False
