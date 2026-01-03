@@ -585,4 +585,4 @@ if __name__ == '__main__':
     print("  dashboard/state/      - State management")
     print("  dashboard/helpers/    - Utility functions")
     print("")
-    app.run(debug=True, host="0.0.0.0")
+    app.run(debug=False, host="0.0.0.0")

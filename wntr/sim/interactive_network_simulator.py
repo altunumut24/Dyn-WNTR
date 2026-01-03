@@ -1,3 +1,4 @@
+import itertools
 import json
 import math
 import os
@@ -19,6 +20,12 @@ from copy import deepcopy
 import plotly.express as px
 import plotly.graph_objs as go
 import networkx as nx
+import json
+import sys
+from pathlib import Path
+import requests
+from requests.auth import HTTPBasicAuth
+
 
 
 from wntr.sim.core import _Diagnostics, _ValveSourceChecker, _solver_helper
@@ -135,7 +142,7 @@ class InteractiveWNTRSimulator(wntr.sim.WNTRSimulator):
         logger.info('{0:<10}{1:<10}{2:<10}{3:<15}{4:<15}'.format('Sim Time', 'Trial', 'Solver', '# isolated', '# isolated'))
         logger.info('{0:<10}{1:<10}{2:<10}{3:<15}{4:<15}'.format('', '', '# iter', 'junctions', 'links'))
 
-    def _save_expected_demand(self):
+    def _save_expected_demand_and_leak(self):
         expected_demand = self._model.expected_demand
         for node_name, demand in expected_demand.items():
             v = demand.value
@@ -151,6 +158,22 @@ class InteractiveWNTRSimulator(wntr.sim.WNTRSimulator):
         for node_name, node in self._wn.tanks():
             self.node_res['expected_demand'][node_name].append(0.0)
             self.node_res['satisfied_demand'][node_name].append(1.0)
+
+
+        leak_rate = self._model.leak_rate
+        for node_name, leak in leak_rate.items():
+            v = leak.value
+            self.node_res['expected_leak'][node_name].append(v)
+            if v == 0:
+                self.node_res['satisfied_leak'][node_name].append(1)
+            else:
+                self.node_res['satisfied_leak'][node_name].append(self.node_res['leak_demand'][node_name][-1] / v)  
+
+        for node_name, node in self._wn.reservoirs():
+            self.node_res['expected_leak'][node_name].append(0.0)
+            self.node_res['satisfied_leak'][node_name].append(1.0)
+
+        #tanks already included in leak_rate    
 
     def _open_links_graph(self) -> nx.Graph:
         G = nx.Graph()
@@ -221,9 +244,6 @@ class InteractiveWNTRSimulator(wntr.sim.WNTRSimulator):
                 raise RuntimeError('Simulation not initialized. Call init_simulation() before running the simulation.')
             if self._terminated:
                 return
-
-            print("STEP SIM CALLED: Current simulation time:", self._wn.sim_time)
-
             if self._wn.sim_time == 0:
                 first_step = True
             else:
@@ -263,8 +283,7 @@ class InteractiveWNTRSimulator(wntr.sim.WNTRSimulator):
             # Prepare for solve
             self._update_internal_graph()
             isolated_junctions, isolated_links = self._get_isolated_junctions_and_links()
-            num_isolated_junctions = len(isolated_junctions)
-            num_isolated_links = len(isolated_links)
+            num_isolated_junctions, num_isolated_links = len(isolated_junctions), len(isolated_links)
             if not first_step and not self.resolve:
                 wntr.sim.hydraulics.update_tank_heads(self._wn)
             wntr.sim.hydraulics.update_model_for_controls(self._model, self._wn, self._model_updater, self._change_tracker)
@@ -328,7 +347,7 @@ class InteractiveWNTRSimulator(wntr.sim.WNTRSimulator):
             if isinstance(self._report_timestep, (float, int)):
                 if self._wn.sim_time % self._report_timestep == 0:
                     wntr.sim.hydraulics.save_results(self._wn, self.node_res, self.link_res)
-                    self._save_expected_demand()
+                    self._save_expected_demand_and_leak()
 
                     if len(self.results.time) > 0 and int(self._wn.sim_time) == self.results.time[-1]:
                         if int(self._wn.sim_time) != self._wn.sim_time:
@@ -339,7 +358,7 @@ class InteractiveWNTRSimulator(wntr.sim.WNTRSimulator):
                     self.results.time.append(int(self._wn.sim_time))
             elif self._report_timestep.upper() == 'ALL':
                 wntr.sim.hydraulics.save_results(self._wn, self.node_res, self.link_res)
-                self._save_expected_demand()
+                self._save_expected_demand_and_leak()
 
                 if len(self.results.time) > 0 and int(self._wn.sim_time) == self.results.time[-1]:
                     raise RuntimeError('Simulation already solved this timestep')
@@ -448,7 +467,7 @@ class InteractiveWNTRSimulator(wntr.sim.WNTRSimulator):
         self._add_control(c)
         self._register_controls_with_observers()
         #link.initial_status = LinkStatus.Closed
-        self.rebuild_hydraulic_model = True
+        #self.rebuild_hydraulic_model = True
 
     def _open_link(self, link_name):
         link = self._wn.get_link(link_name)
@@ -458,7 +477,7 @@ class InteractiveWNTRSimulator(wntr.sim.WNTRSimulator):
         self._add_control(c)
         self._register_controls_with_observers()
         #link.initial_status = LinkStatus.Open
-        self.rebuild_hydraulic_model = True
+        #self.rebuild_hydraulic_model = True
 
     def close_pipe(self, pipe_name) -> None:
         self.events_history.append((self.get_sim_time(), 'close_pipe', (pipe_name)))
@@ -471,32 +490,10 @@ class InteractiveWNTRSimulator(wntr.sim.WNTRSimulator):
     def close_valve(self, valve_name) -> None:
         self.events_history.append((self.get_sim_time(), 'close_valve', (valve_name)))
         self._close_link(valve_name)
-
+        
     def open_valve(self, valve_name):
         self.events_history.append((self.get_sim_time(), 'open_valve', (valve_name)))
         self._open_link(valve_name)
-
-    @property
-    def sources(self):
-        """Returns list of source nodes (reservoirs and tanks)."""
-        sources = []
-        for name in self._wn.reservoir_name_list:
-            sources.append(name)
-        for name in self._wn.tank_name_list:
-            sources.append(name)
-        return sources
-
-    def get_stranded_sources(self):
-        """Returns list of source nodes that are isolated from the network."""
-        isolated_junctions, isolated_links = self._get_isolated_junctions_and_links()
-        stranded = []
-        for source in self.sources:
-            # A source is stranded if all its connected links are closed/isolated
-            node = self._wn.get_node(source)
-            connected_links = list(self._wn.get_links_for_node(source))
-            if all(link in isolated_links for link in connected_links):
-                stranded.append(source)
-        return stranded
     
     def close_pump(self, pump_name) -> None:
         self.events_history.append((self.get_sim_time(), 'close_pump', (pump_name)))
@@ -961,6 +958,16 @@ class InteractiveWNTRSimulator(wntr.sim.WNTRSimulator):
 
     def sim_id(self):
         return self._sim_id
+    
+    def get_stranded_sources(self):
+        stranded = []
+        for name, _ in itertools.chain(self._wn.tanks(), self._wn.reservoirs()):
+            nid = self._node_name_to_id[name]
+            rs = self._internal_graph.indptr[nid]
+            re = self._internal_graph.indptr[nid + 1]
+            if rs == re or not np.any(self._internal_graph.data[rs:re] != 0):
+                stranded.append(name)
+        return stranded
 
     def branch(self):
         """
@@ -1053,7 +1060,7 @@ class InteractiveWNTRSimulator(wntr.sim.WNTRSimulator):
             for time, action, args in self.events_history:
                 color = '#'+str(hex(hash(action+str(args)) % 16777215)[2:].zfill(6))
                 line_style = 'solid' if 'create_branch' in action else 'dash'
-                fig.add_vline(x=time, line_dash=line_style, line_color=color, annotation_text='  ', annotation_hovertext=f'{action}{args}', line_width=4)           
+                fig.add_vline(x=time, line_dash=line_style, line_color=color, annotation_text='  ', annotation_hovertext=f'{action}({args})', line_width=4)           
         fig.show()
 
     def _compute_feature_ranges(self, nodes_features, edges_features):
@@ -1064,8 +1071,9 @@ class InteractiveWNTRSimulator(wntr.sim.WNTRSimulator):
 
         for node in nodes:
             for feature in nodes_features:
-                value = getattr(node, feature, -1)
+                value = getattr(node, feature, -1) 
                 if value is not None and value != -1:
+                    value = value if value > 1e-4 else 0
                     if feature not in feature_ranges:
                         feature_ranges[feature] = [value, value]
                     else:
@@ -1076,6 +1084,7 @@ class InteractiveWNTRSimulator(wntr.sim.WNTRSimulator):
             for feature in edges_features:
                 value = getattr(edge, feature, -1)
                 if value is not None and value != -1:
+                    value = value if value > 1e-4 else 0
                     if feature not in feature_ranges:
                         feature_ranges[feature] = [value, value]
                     else:
@@ -1101,18 +1110,17 @@ class InteractiveWNTRSimulator(wntr.sim.WNTRSimulator):
         has_feature = 0
         if value is None:
             value = -1
+        if abs(value) < 1e-5:
+            value = 0
         if feature in feature_ranges and value != -1:
             has_feature = 1
             min_val, max_val = feature_ranges[feature]
             if min_val != max_val:  # Avoid division by zero
                 value = (value - min_val) / (max_val - min_val)
-        
-        if abs(value) < 1e-5:
-            value = 0
  
         return value, has_feature
 
-    def extract_snapshot(self, filename=None, scale_values=True):
+    def extract_snapshot(self, scale_values=True, not_scaled_features=[], filename=None):
 
         results = self.get_results()  # Ensure results are up to date
         nodes = self._wn.nodes._data.values()
@@ -1137,21 +1145,29 @@ class InteractiveWNTRSimulator(wntr.sim.WNTRSimulator):
         }
 
         nodes_features = ['demand', 'elevation', 'head', 'leak_status', 'leak_area',
-                        'leak_discharge_coeff', 'leak_demand', 'pressure', 'diameter',
+                        'leak_discharge_coeff', 'leak_demand', 'pressure',
                         'level', 'max_level', 'min_level', 'overflow']
         edges_features = ['base_speed', 'flow', 'headloss', 'roughness', 'velocity', 'diameter']
 
         nodes_always_valued_features = ["demand", "head", "leak_area", "leak_demand", "leak_discharge_coeff", "leak_status", "pressure"]
         edges_always_valued_features = ['flow']
 
-        feature_ranges = self._compute_feature_ranges(nodes_features, edges_features)
+        feature_ranges = self._compute_feature_ranges(nodes_features, edges_features) if scale_values else {}
 
         for n in nodes:
             node_data = {}
         
             for feature in nodes_features:
                 value = getattr(n, feature, -1)
-                scaled_value, has_feature = self._scale(value, feature, feature_ranges)
+                scaled_value = value
+                has_feature = 0
+                if scale_values and feature not in not_scaled_features:
+                    scaled_value, has_feature = self._scale(value, feature, feature_ranges) 
+                elif value is not None and value != -1:
+                    has_feature = 1
+                else:
+                    scaled_value = -1
+
                 node_data[feature] = scaled_value
                 if feature not in nodes_always_valued_features:
                     node_data[f'has_{feature}'] = has_feature
@@ -1169,22 +1185,9 @@ class InteractiveWNTRSimulator(wntr.sim.WNTRSimulator):
             node_data['expected_demand'] = results.node['expected_demand'][n.name].iloc[-1]
             node_data['satisfied_demand'] = results.node['satisfied_demand'][n.name].iloc[-1]
 
-            # Compute expected_leak and satisfied_leak for RL environment
-            leak_area = getattr(n, '_leak_area', 0) or 0
-            leak_coeff = getattr(n, '_leak_discharge_coeff', 0) or 0
-            pressure = getattr(n, 'pressure', 0) or 0
-            leak_demand = getattr(n, '_leak_demand', 0) or 0
-
-            # Expected leak based on orifice equation: Q = Cd * A * sqrt(2*g*H)
-            # Using g=9.81 m/s^2 and assuming pressure is in meters head
-            if leak_area > 0 and pressure > 0:
-                expected_leak = leak_coeff * leak_area * math.sqrt(2 * 9.81 * max(0, pressure))
-            else:
-                expected_leak = 0.0
-
-            node_data['expected_leak'] = expected_leak
-            node_data['satisfied_leak'] = leak_demand / expected_leak if expected_leak > 1e-6 else 0.0
-
+            node_data['expected_leak'] = results.node['expected_leak'][n.name].iloc[-1]
+            node_data['satisfied_leak'] = results.node['satisfied_leak'][n.name].iloc[-1]
+            
             node_data['node_type'] = node_type_map[n.node_type]
 
             snapshot['nodes'][n.name] = node_data
@@ -1193,7 +1196,7 @@ class InteractiveWNTRSimulator(wntr.sim.WNTRSimulator):
             edge_data = {}
 
             for feature in edges_features:
-                value = getattr(l, feature, -1)
+                value = getattr(l, feature, -1) 
                 scaled_value, has_feature = self._scale(value, feature, feature_ranges)
                 edge_data[feature] = scaled_value
                 if feature not in edges_always_valued_features:
@@ -1235,7 +1238,403 @@ class InteractiveWNTRSimulator(wntr.sim.WNTRSimulator):
 
         return snapshot
 
-        #def _set_active_valve(self, valve):
+    def restore_from_snapshot(self, snapshot: dict):
+        """
+        Restore the hydraulic network *state* from a snapshot created by extract_snapshot(),
+        so that the next step continues seamlessly as if the simulation never stopped.
+
+        Requirements:
+            - The snapshot must have been produced with scale_value=False.
+
+        Effects:
+            - Restores _wn.sim_time to the snapshot time.
+            - Restores node-level state: head, pressure, demand, leaks, tank levels, etc.
+            - Restores link-level state: status (open/closed), flow, setting/base_speed, etc.
+            - Rebuilds the hydraulic model and re-initializes internal solver structures.
+            - Syncs 'previous' values so the solver starts from a consistent state.
+            - Keeps existing self.results intact and positions indices so new timesteps append.
+
+        Parameters
+        ----------
+        snapshot : dict
+            The dictionary previously returned by extract_snapshot(scale_value=False).
+        """
+        if not self.initialized_simulation:
+            raise RuntimeError("Call init_simulation() before restore_from_snapshot().")
+
+        if 'nodes' not in snapshot or 'edges' not in snapshot or 'time' not in snapshot:
+            raise ValueError("Malformed snapshot: expected keys ['time','nodes','edges'].")
+
+        def _looks_scaled(node_entry):
+            for k in ('pressure', 'head'):
+                v = node_entry.get(k, None)
+                if v is None or v == -1:
+                    continue
+                if 0.0 <= float(v) <= 1.0:
+                    return True
+            return False
+
+        any_scaled = any(_looks_scaled(nd) for nd in snapshot['nodes'].values())
+        if any_scaled:
+            raise ValueError("Snapshot appears scaled. Recreate it with scale_value=False to restore exactly.")
+
+        snap_time = int(snapshot['time'])
+        self._wn.sim_time = snap_time
+
+        for name, nd in snapshot['nodes'].items():
+            node = self._wn.get_node(name)
+
+            def _set_if_present(attr, key):
+                v = nd.get(key, -1)
+                if v is not None and v != -1:
+                    setattr(node, f"_{attr}", float(v))
+                    setattr(node, f"_prev_{attr}", float(v))
+
+            _set_if_present('head', 'head')
+            _set_if_present('pressure', 'pressure')
+            _set_if_present('demand', 'demand')
+
+            if hasattr(node, 'level'):
+                _set_if_present('level', 'level')
+
+            leak_status = nd.get('leak_status', -1)
+            if leak_status != -1:
+                leak_on = bool(leak_status)
+                node._leak_status = leak_on
+                node._leak = leak_on
+            leak_area = nd.get('leak_area', -1)
+            if leak_area != -1:
+                node._leak_area = float(leak_area)
+            leak_cd = nd.get('leak_discharge_coeff', -1)
+            if leak_cd != -1:
+                node._leak_discharge_coeff = float(leak_cd)
+
+            setting = nd.get('setting', -1)
+            if setting != -1 and hasattr(node, 'setting'):
+                try:
+                    node.setting = float(setting)
+                except Exception:
+                    setattr(node, '_setting', float(setting))
+
+        for name, ed in snapshot['edges'].items():
+            link = self._wn.get_link(name)
+
+            flow = ed.get('flow', -1)
+            if flow != -1:
+                link._flow = float(flow)
+                link._prev_flow = float(flow)
+
+            status = ed.get('status', None)
+            if status is not None:
+                if int(status) == 0:
+                    link.status = LinkStatus.Closed
+                else:
+                    link.status = LinkStatus.Open
+
+            setting = ed.get('setting', -1)
+            if setting != -1 and hasattr(link, 'setting'):
+                try:
+                    link.setting = float(setting)
+                except Exception:
+                    setattr(link, '_setting', float(setting))
+
+            base_speed = ed.get('base_speed', -1)
+            if base_speed != -1 and hasattr(link, 'base_speed'):
+                link.base_speed = float(base_speed)
+
+            rough = ed.get('roughness', -1)
+            if rough != -1 and hasattr(link, 'roughness'):
+                link.roughness = float(rough)
+
+            diam = ed.get('diameter', -1)
+            if diam != -1 and hasattr(link, 'diameter'):
+                link.diameter = float(diam)
+
+        self._model, self._model_updater = wntr.sim.hydraulics.create_hydraulic_model(
+            wn=self._wn, HW_approx=self._hw_approx
+        )
+
+        if self.diagnostics_enabled:
+            self.diagnostics = _Diagnostics(self._wn, self._model, self.mode, enable=True)
+        else:
+            self.diagnostics = _Diagnostics(self._wn, self._model, self.mode, enable=False)
+
+        self._initialize_internal_graph()
+        self._change_tracker.set_reference_point('graph')
+        self._change_tracker.set_reference_point('model')
+
+        wntr.sim.hydraulics.update_network_previous_values(self._wn)
+        self._wn._prev_sim_time = snap_time - self._hydraulic_timestep
+
+        self.resolve = False
+        self._terminated = False
+
+        self.last_set_results_time = snap_time
+        self._timestep_index = len(self.results.time)
+
+    @classmethod
+    def from_snapshot(cls, wn, snapshot: dict, *, global_timestep: int = 60, duration: int = 24*3600, hw_approx: bool | None = None):
+        """
+        Build a new simulator instance from a snapshot, starting at t=0.
+        Assumes 'snapshot' was created by extract_snapshot(scale_value=False).
+        'wn' must be a FRESH WaterNetworkModel with the same topology used to create the snapshot.
+        """
+        sim = cls(wn, hw_approx=hw_approx if hw_approx is not None else getattr(cls, "_hw_approx_default", True))
+        sim.init_simulation(global_timestep=global_timestep, duration=duration)
+
+        sim._wn.sim_time = 0
+        sim._wn._prev_sim_time = sim._wn.sim_time - global_timestep 
+
+        def _looks_scaled(node_entry):
+            for k in ('pressure', 'head'):
+                v = node_entry.get(k, None)
+                if v is None or v == -1:
+                    continue
+                if 0.0 <= float(v) <= 1.0:
+                    return True
+            return False
+
+        any_scaled = any(_looks_scaled(nd) for nd in snapshot['nodes'].values())
+        if any_scaled:
+            raise ValueError("Snapshot appears scaled. Recreate it with scale_value=False to restore exactly.")
+
+        for name, nd in snapshot['nodes'].items():
+            node = sim._wn.get_node(name)
+
+            def _set_if_present(attr, key):
+                v = nd.get(key, -1)
+                if v is not None and v != -1:
+                    setattr(node, f"_{attr}", float(v))
+                    setattr(node, f"_prev_{attr}", float(v))
+
+            _set_if_present('head', 'head')
+            _set_if_present('pressure', 'pressure')
+            _set_if_present('demand', 'demand')
+            if hasattr(node, 'level'):
+                _set_if_present('level', 'level')
+
+            leak_status = nd.get('leak_status', -1)
+            if leak_status != -1:
+                leak_on = bool(leak_status)
+                node._leak_status = leak_on
+                node._leak = leak_on
+            leak_area = nd.get('leak_area', -1)
+            if leak_area != -1:
+                node._leak_area = float(leak_area)
+            leak_cd = nd.get('leak_discharge_coeff', -1)
+            if leak_cd != -1:
+                node._leak_discharge_coeff = float(leak_cd)
+
+            setting = nd.get('setting', -1)
+            if setting != -1 and hasattr(node, 'setting'):
+                try:
+                    node.setting = float(setting)
+                except Exception:
+                    setattr(node, '_setting', float(setting))
+
+        for name, ed in snapshot['edges'].items():
+            link = sim._wn.get_link(name)
+
+            flow = ed.get('flow', -1)
+            if flow != -1:
+                link._flow = float(flow)
+                link._prev_flow = float(flow)
+
+            status = ed.get('status', None)
+            if status is not None:
+                link.status = LinkStatus.Open if int(status) != 0 else LinkStatus.Closed
+
+            setting = ed.get('setting', -1)
+            if setting != -1 and hasattr(link, 'setting'):
+                try:
+                    link.setting = float(setting)
+                except Exception:
+                    setattr(link, '_setting', float(setting))
+
+            base_speed = ed.get('base_speed', -1)
+            if base_speed != -1 and hasattr(link, 'base_speed'):
+                link.base_speed = float(base_speed)
+
+            rough = ed.get('roughness', -1)
+            if rough != -1 and hasattr(link, 'roughness'):
+                link.roughness = float(rough)
+
+            diam = ed.get('diameter', -1)
+            if diam != -1 and hasattr(link, 'diameter'):
+                link.diameter = float(diam)
+
+        
+        sim._model, sim._model_updater = wntr.sim.hydraulics.create_hydraulic_model(
+            wn=sim._wn, HW_approx=sim._hw_approx
+        )
+        sim._initialize_internal_graph()
+        sim._change_tracker.set_reference_point('graph')
+        sim._change_tracker.set_reference_point('model')
+
+        wntr.sim.hydraulics.update_network_previous_values(sim._wn)
+
+        if sim.diagnostics_enabled:
+            sim.diagnostics = _Diagnostics(sim._wn, sim._model, sim.mode, enable=True)
+        else:
+            sim.diagnostics = _Diagnostics(sim._wn, sim._model, sim.mode, enable=False)
+
+        sim.results = wntr.sim.results.SimulationResults()
+        sim.results.error_code = None
+        sim.results.time = []
+        sim.results.network_name = sim._wn.name
+        sim.results.node = {}
+        sim.results.link = {}
+        sim.last_set_results_time = 0
+        sim._timestep_index = 0
+        sim.resolve = False
+        sim._terminated = False
+        return sim
+
+    def build_twin_from_snapshot(self, open_twins_url: str, user:str, passwd: str, thing_id: str) -> dict:
+        """Build full twin payload (static + dynamic) from a snapshot."""
+        
+        snap = self.extract_snapshot()
+
+        nodes = snap.get("nodes", {})
+        edges = snap.get("edges", {})
+
+        payload = {
+            "thingId": thing_id,
+            "attributes": {
+                "type": "water_network",
+                "time": snap.get("time", 0),
+                "note": "Digital twin built from simulation snapshot"
+            },
+            "features": {
+                "static": {
+                    "properties": {
+                        "counts": {"nodes": len(nodes), "edges": len(edges)},
+                        "tags": ["snapshot", "auto-import"]
+                    }
+                },
+                "children": {"properties": {}}
+            }
+        }
+
+        for nid, ndata in nodes.items():
+            payload["features"]["children"]["properties"][nid] = {
+                "type": "node",
+                "node_type": ndata.get("node_type"),
+                "features": {
+                    "static": {
+                        "properties": {
+                            "elevation": ndata.get("elevation", -1),
+                            "min_level": ndata.get("min_level", -1),
+                            "max_level": ndata.get("max_level", -1)
+                        }
+                    },
+                    "dynamic": {
+                        "properties": {
+                            "head": ndata.get("head", -1),
+                            "pressure": ndata.get("pressure", -1),
+                            "demand": ndata.get("demand", -1),
+                            "leak_area": ndata.get("leak_area", -1),
+                            "leak_demand": ndata.get("leak_demand", -1),
+                            "expected_demand": ndata.get("expected_demand", -1),
+                            "satisfied_demand": ndata.get("satisfied_demand", -1),
+                            "expected_leak": ndata.get("expected_leak", -1),
+                            "satisfied_leak": ndata.get("satisfied_leak", -1),
+                            "setting": ndata.get("setting", -1)
+                        }
+                    }
+                }
+            }
+
+        for eid, edata in edges.items():
+            payload["features"]["children"]["properties"][eid] = {
+                "type": "edge",
+                "link_type": edata.get("link_type"),
+                "start": edata.get("start"),
+                "end": edata.get("end"),
+                "features": {
+                    "static": {
+                        "properties": {
+                            "diameter": edata.get("diameter", -1),
+                            "roughness": edata.get("roughness", -1)
+                        }
+                    },
+                    "dynamic": {
+                        "properties": {
+                            "flow": edata.get("flow", -1),
+                            "velocity": edata.get("velocity", -1),
+                            "headloss": edata.get("headloss", -1),
+                            "status": edata.get("status", -1),
+                            "setting": edata.get("setting", -1)
+                        }
+                    }
+                }
+            }
+
+        url = f"{open_twins_url}/things/{payload['thingId']}"
+        r = requests.put(
+            url,
+            auth=HTTPBasicAuth(user, passwd),
+            headers={"Content-Type": "application/json"},
+            data=json.dumps(payload)
+        )
+        if r.status_code not in (200, 201, 204):
+            raise RuntimeError(f"PUT {url} -> {r.status_code}: {r.text}")
+        return r.status_code
+
+    def update_twin(self, open_twins_url: str, user: str, pwd: str, thing_id: str):
+        """Update only the dynamic features (state) of each node/edge in Ditto."""
+        
+        snap = self.extract_snapshot()
+
+        nodes = snap.get("nodes", {})
+        edges = snap.get("edges", {})
+
+        for entity_id, node_data in nodes.items():
+            dynamic_payload = {
+                "properties": {
+                    "head": node_data.get("head", -1),
+                    "pressure": node_data.get("pressure", -1),
+                    "demand": node_data.get("demand", -1),
+                    "leak_area": node_data.get("leak_area", -1),
+                    "leak_demand": node_data.get("leak_demand", -1),
+                    "expected_demand": node_data.get("expected_demand", -1),
+                    "satisfied_demand": node_data.get("satisfied_demand", -1),
+                    "expected_leak": node_data.get("expected_leak", -1),
+                    "satisfied_leak": node_data.get("satisfied_leak", -1),
+                    "setting": node_data.get("setting", -1)
+                }
+            }
+            url = f"{open_twins_url}/things/{thing_id}/features/children/properties/{entity_id}/features/dynamic"
+            r = requests.put(
+                url,
+                auth=HTTPBasicAuth(user, pwd),
+                headers={"Content-Type": "application/json"},
+                data=json.dumps(dynamic_payload)
+            )
+            if r.status_code not in (200, 201, 204):
+                print(f"Failed node {entity_id}: {r.status_code} {r.text}")
+
+        for entity_id, edge_data in edges.items():
+            dynamic_payload = {
+                "properties": {
+                    "flow": edge_data.get("flow", -1),
+                    "velocity": edge_data.get("velocity", -1),
+                    "headloss": edge_data.get("headloss", -1),
+                    "status": edge_data.get("status", -1),
+                    "setting": edge_data.get("setting", -1)
+                }
+            }
+            url = f"{open_twins_url}/things/{thing_id}/features/children/properties/{entity_id}/features/dynamic"
+            r = requests.put(
+                url,
+                auth=HTTPBasicAuth(user, pwd),
+                headers={"Content-Type": "application/json"},
+                data=json.dumps(dynamic_payload)
+            )
+            if r.status_code not in (200, 201, 204):
+                print(f"Failed edge {entity_id}: {r.status_code} {r.text}")
+
+        print("Dynamic features updated.")
 
     def _calculate_b1(self):
         nodes = self._wn.node_name_list

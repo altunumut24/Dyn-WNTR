@@ -215,6 +215,8 @@ def initialize_results_dict(wn):
     node_res['leak_demand'] = OrderedDict((name, list()) for name, obj in wn.nodes())
     node_res['expected_demand'] = OrderedDict((name, list()) for name, obj in wn.nodes())
     node_res['satisfied_demand'] = OrderedDict((name, list()) for name, obj in wn.nodes())
+    node_res['expected_leak'] = OrderedDict((name, list()) for name, obj in wn.nodes())
+    node_res['satisfied_leak'] = OrderedDict((name, list()) for name, obj in wn.nodes())
 
 
     link_res['flowrate'] = OrderedDict((name, list()) for name, obj in wn.links())
@@ -308,6 +310,8 @@ def get_results(wn, results, node_res, link_res):
     link_names = wn.pipe_name_list + wn.head_pump_name_list + wn.power_pump_name_list + wn.valve_name_list
 
     for key, value in node_res.items():
+        if key == 'satisfied_demand' or key == 'satisfied_leak' or key == 'expected_leak' or key == 'expected_demand':
+            continue
         node_res[key] = pd.DataFrame(data=np.array([node_res[key][name] for name in node_names]).transpose(), index=results.time,
                                      columns=node_names)
     results.node = node_res

@@ -10,9 +10,9 @@ import torch
 import torch.nn.functional as F
 import torch.optim as optim
 
-from global_state import State
 from logger import DEFAULT_LOGGER_KEY, LogType, Logger
 from s2v_wdn_dqn.agents.dueling_scorer_noisy_R2D2.multi_bin_prioritized_replay_buffer import MultiBinPrioritizedReplayBuffer
+from s2v_wdn_dqn.envs.global_state import State
 from .model import QNetwork, NoisyLinear
 
 
@@ -358,21 +358,21 @@ class DQNAgent():
 
         with torch.no_grad():
             step = self.global_t_step
-            State.get(DEFAULT_LOGGER_KEY).log(f"{step}, {loss.item()}", msg_type=LogType.LOSS)
+            #State.get(DEFAULT_LOGGER_KEY).log(f"{step}, {loss.item()}", msg_type=LogType.LOSS)
             
             td_err_mean = td_errors.abs().mean().item()
-            State.get(DEFAULT_LOGGER_KEY).log(f"{step}, {td_err_mean}", msg_type=LogType.TD_ERRORS)
+            #State.get(DEFAULT_LOGGER_KEY).log(f"{step}, {td_err_mean}", msg_type=LogType.TD_ERRORS)
 
             q_mean = q_pred.mean().item()
             q_std = q_pred.std().item()
-            State.get(DEFAULT_LOGGER_KEY).log(f"{step}, {q_mean}, {q_std}", msg_type=LogType.Q_VALUES)
+            #State.get(DEFAULT_LOGGER_KEY).log(f"{step}, {q_mean}, {q_std}", msg_type=LogType.Q_VALUES)
 
             total_grad_norm = 0.0
             for p in self.qnetwork_local.parameters():
                 if p.grad is not None:
                     total_grad_norm += p.grad.data.norm(2).item() ** 2
             total_grad_norm = total_grad_norm ** 0.5
-            State.get(DEFAULT_LOGGER_KEY).log(f"{self.global_t_step}, {total_grad_norm}", msg_type=LogType.GRAD_NORM)
+            #State.get(DEFAULT_LOGGER_KEY).log(f"{self.global_t_step}, {total_grad_norm}", msg_type=LogType.GRAD_NORM)
 
         if self.clip_grad_norm_value is not None:
             torch.nn.utils.clip_grad_norm_(self.qnetwork_local.parameters(), self.clip_grad_norm_value)

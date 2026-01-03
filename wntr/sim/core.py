@@ -65,7 +65,7 @@ class WaterNetworkSimulator(object):
     
     """
 
-    def __init__(self, wn=None):
+    def __init__(self, wn: WaterNetworkModel=None):
 
         self._wn = wn
         # self.mode = mode
@@ -1276,7 +1276,8 @@ class WNTRSimulator(WaterNetworkSimulator):
 
             # Prepare for solve
             self._update_internal_graph()
-            num_isolated_junctions, num_isolated_links = self._get_isolated_junctions_and_links()
+            isolated_junctions, isolated_links = self._get_isolated_junctions_and_links()
+            num_isolated_junctions, num_isolated_links = len(isolated_junctions), len(isolated_links)
             if not first_step and not resolve:
                 wntr.sim.hydraulics.update_tank_heads(self._wn)
             wntr.sim.hydraulics.update_model_for_controls(self._model, self._wn, self._model_updater, self._change_tracker)
@@ -1520,10 +1521,6 @@ class WNTRSimulator(WaterNetworkSimulator):
             if len(isolated_junctions) > 0 or len(isolated_links) > 0:                
                 logger.debug('isolated junctions: {0}'.format(isolated_junctions))
                 logger.debug('isolated links: {0}'.format(isolated_links))
-        
-        #TODO REMOVE PRINT STATEMENTS
-        print('isolated junctions: {0}'.format(isolated_junctions))
-        print('isolated links: {0}'.format(isolated_links))
         wntr.sim.hydraulics.update_model_for_isolated_junctions_and_links(self._model, self._wn, self._model_updater,
                                                                           self._prev_isolated_junctions,
                                                                           self._prev_isolated_links,

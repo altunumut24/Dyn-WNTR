@@ -10,7 +10,6 @@ from typing import Callable, Union, Optional
 import numpy as np
 import torch
 from torch.optim.lr_scheduler import LambdaLR
-from yaml import warnings
 
 from logger import DEFAULT_LOGGER_KEY, LogType, Logger
 from s2v_wdn_dqn.agents.dueling_scorer_noisy_R2D2.dqn_agent import DQNAgent
@@ -142,7 +141,7 @@ def train(env: WDNEnv,
         if ep % 500 == 0:
             print(f"[Episode {ep}/{n_episodes}] Reward: {reward:.2f}, Steps: {env.step_count:.1f}s")
 
-        State.get(DEFAULT_LOGGER_KEY).log(f"[{datetime.datetime.now()}][Episode {ep}/{n_episodes}] Reward: {reward:.2f}, Steps: {env.step_count:.1f}s, Actions: {len(env.episode_actions)} Unique, {env.episode_actions}", msg_type=LogType.TRAINING)
+        #State.get(DEFAULT_LOGGER_KEY).log(f"[{datetime.datetime.now()}][Episode {ep}/{n_episodes}] Reward: {reward:.2f}, Steps: {env.step_count:.1f}s, Actions: {len(env.episode_actions)} Unique, {env.episode_actions}", msg_type=LogType.TRAINING)
         # optional periodic validation
         #if validate_each and ep % validate_each == 0:
         #    eval_returns = evaluate(env, agent, n_episodes=n_validate)
@@ -278,7 +277,7 @@ if __name__ == "__main__":
                     #    continue                    
                     log_name = f"Training_WDN_DQN_{os.path.basename(inp).replace('.inp','')}_sensors{int(sensors_percentage*100)}_demands{int(demand_percentage*100)}_leaks{n_leaks}"
                     State.set(DEFAULT_LOGGER_KEY, Logger.get(name=log_name, env=True, agent=True, episode=True, loss=True, td_errors=True, q_values=True, grad_norm=True, training=True))
-                    #State.get(DEFAULT_LOGGER_KEY).log(f"Starting run with inp={inp}, sensors_percentage={sensors_percentage}, demand_percentage={demand_percentage}", msg_type=LogType.TRAINING)
+                    ##State.get(DEFAULT_LOGGER_KEY).log(f"Starting run with inp={inp}, sensors_percentage={sensors_percentage}, demand_percentage={demand_percentage}", msg_type=LogType.TRAINING)
                     State.set("current_log_name", log_name)
 
                     print("### Starting run with inp={}, sensors_percentage={}, demand_percentage={}, n_leaks={}".format(inp, sensors_percentage, demand_percentage, n_leaks))

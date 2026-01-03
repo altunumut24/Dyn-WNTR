@@ -5,9 +5,9 @@ import networkx
 import numpy as np
 import torch
 
-sys.path.append("../..")
-from global_state import State
+sys.path.append("/home/rastafan/Documenti/AssegnoRicerca_2024-25/WNTR-RL/")
 from s2v_wdn_dqn.agents.dueling_scorer_noisy_R2D2.dqn_agent import DQNAgent
+from s2v_wdn_dqn.envs.global_state import State
 from wntr.sim.interactive_network_simulator import InteractiveWNTRSimulator
 from wntr.network.model import WaterNetworkModel
 from wntr.network.elements import LinkStatus
@@ -110,6 +110,10 @@ class WDNEnv():
 
         self.agent = DQNAgent(n_node_features=self.n_node_features, n_edge_features=self.n_edge_features, nstep=1, double_dqn=self.double_dqn, embedding_dim=64, embedding_layers=2, partial_observability=False, target_update="hard")
 
+        self.agent.load_model('./checkpoint.pth')
+        print("Loaded agent model from './checkpoint.pth'")
+
+
         unique_edges = sorted({(min(u, v), max(u, v)) for (u, v) in self.edge_map.keys()})
         self.agent.set_valid_edges(np.array(unique_edges, dtype=np.int64))
         self.no_op_action = len(unique_edges)  # E -> no-op action is the last one
@@ -149,15 +153,6 @@ class WDNEnv():
         #}
 
         self.reset()
-
-    def _log(self, message, msg_type=LogType.EPISODE):
-        """Safe logging - only logs if logger is initialized in State.
-
-        This prevents crashes when running from dashboard where logger may not be set up.
-        """
-        logger = State.get(DEFAULT_LOGGER_KEY)
-        if logger is not None:
-            logger.log(message, msg_type=msg_type)
 
     def get_observation(self) -> tuple:
         try:
@@ -228,15 +223,13 @@ class WDNEnv():
         frac_closed = self.closed_links / max(1, len(self.agent.valid_edges))
         isolated_junctions, _ = self.simulation._get_isolated_junctions_and_links()
         frac_isolated = len(set(isolated_junctions)) / max(1, self.simulation._wn.num_junctions)
-        wrong_iso = len(set(isolated_junctions) - set(self.leak_nodes)) / max(1, self.simulation._wn.num_junctions)
         num_sources = max(1, len(getattr(self.simulation, "sources", [])))
         frac_stranded = len(self.simulation.get_stranded_sources()) / num_sources
 
         frac_angry_clients = 1.0 - avg_satisfaction
 
-        # global_feats format: [frac_angry_clients, average_leak, frac_closed, wrong_iso, frac_stranded]
-        # This format is expected by the RL Demo mode in dash_network_app.py
-        global_feats = np.array([frac_angry_clients, average_leak, frac_closed, wrong_iso, frac_stranded], dtype=np.float32)
+        global_feats = np.array([frac_angry_clients, frac_closed, frac_isolated, frac_stranded, self.sensors_percentage], dtype=np.float32)
+        #global_feats = np.array([frac_angry_clients, average_leak, frac_closed, wrong_iso, frac_stranded], dtype=np.float32)
         return state, edge_feats, edge_status, global_feats
 
     def reset(self) -> tuple:
@@ -271,12 +264,12 @@ class WDNEnv():
         self.wn = wn
         self.simulation = InteractiveWNTRSimulator(wn)
 
-        #self.simulation.plot_network()  # Removed - was debug code
+        #self.simulation.plot_network()
         #c = input("Ci piace il network? (y/n) ")
         #if c.lower() == 'y':
-        #    write_inpfile(wn, "20x20_branched.inp")
+        #    write_inpfile(wn, "10x10_branched.inp")
         #from sys import exit
-        #exit(0)  # Removed - this was debug code that would terminate the program
+        #exit(0)
         self.sensored_nodes = random.sample(self.node_list, int(len(self.node_list) * self.sensors_percentage))
         #self.nodes_sensor_mask = np.array([1 if n in self.sensored_nodes else 0 for n in self.node_list], dtype=np.float32)
 
@@ -295,11 +288,9 @@ class WDNEnv():
         self.episode_count += 1
         self.step_count = 0
 
-        # Reset logger episode if it's been initialized
-        logger = State.get(DEFAULT_LOGGER_KEY)
-        if logger is not None:
-            logger.reset_episode(self.episode_count)
 
+        print(State.get_all())
+        
         touching_nodes = True
         while touching_nodes:
         #add leaks and demands to random nodes
@@ -313,7 +304,7 @@ class WDNEnv():
                 node_name = random.choice(list(filter(lambda x: x not in self.leak_nodes and x not in self.demanding_nodes, self.wn.junction_name_list)))
                 self.demanding_nodes.append(node_name)
             
-            touching_pairs = find_touching_nodes(self.leak_nodes + self.demanding_nodes, grid_size=20)
+            touching_pairs = find_touching_nodes(self.leak_nodes + self.demanding_nodes, grid_size=10)
             # keep only pairs where one is a leak and the other is a demanding node
             touching_leak_demand = [
                 (a, b) for (a, b) in touching_pairs
@@ -323,13 +314,14 @@ class WDNEnv():
                  touching_nodes = False
                  for leaking_node in self.leak_nodes:
                     self.simulation.start_leak(leaking_node, leak_area=random.uniform(0.05, 0.1))
-                    self._log(f"@@@@ Added leak at {leaking_node} @@@", msg_type=LogType.EPISODE)
+                    #State.get(DEFAULT_LOGGER_KEY).log(f"@@@@ Added leak at {leaking_node} @@@", msg_type=LogType.EPISODE)
                     print(f"@@@@ Added leak at {leaking_node} @@@")
                     self.running_leaks[leaking_node] = True
 
                  for demanding_node in self.demanding_nodes:
                     self.simulation.add_demand(demanding_node, base_demand=random.uniform(0.1, 0.3), name='constant')
-                    self._log(f"@@@@ Added demand at {demanding_node} @@@", msg_type=LogType.EPISODE)
+                    print(f"@@@@ Added demand at {demanding_node} @@@")
+                    #State.get(DEFAULT_LOGGER_KEY).log(f"@@@@ Added demand at {demanding_node} @@@", msg_type=LogType.EPISODE)
             else:
                 print(f"Touching leak-demand pairs found {touching_leak_demand}, resetting leaks and demands")
                 self.leak_nodes = []
@@ -384,21 +376,21 @@ class WDNEnv():
         average_demand_satisfaction = np.clip(self._compute_avg_satisfaction(post_snap), 0.0, 1.0)
         average_leak_satisfaction = self._compute_average_leak(post_snap)
 
-        self._log(f"Average leak satisfaction: {average_leak_satisfaction}, Average Demand Satisfaction: {average_demand_satisfaction}", msg_type=LogType.EPISODE)
+        #State.get(DEFAULT_LOGGER_KEY).log(f"Average leak satisfaction: {average_leak_satisfaction}, Average Demand Satisfaction: {average_demand_satisfaction}", msg_type=LogType.EPISODE)
         if len(self.leak_nodes) > 0:
             for node_name in self.leak_nodes:
                 node = post_snap['nodes'][node_name]
-                self._log(f"  Leak at {node_name}: area={node['leak_area']}, demand={node['leak_demand']}/{node['expected_leak']} = {node['satisfied_leak']}, status={node['leak_status']}", msg_type=LogType.EPISODE)
+                #State.get(DEFAULT_LOGGER_KEY).log(f"  Leak at {node_name}: area={node['leak_area']}, demand={node['leak_demand']}/{node['expected_leak']} = {node['satisfied_leak']}, status={node['leak_status']}", msg_type=LogType.EPISODE)
                 
             leaking_nodes = [(name, val["leak_demand"]) for (name, val) in post_snap['nodes'].items() if val['leak_status'] == 1]
-            self._log(f"Leaking Nodes ({len(leaking_nodes)}): {leaking_nodes}", msg_type=LogType.EPISODE)
+            #State.get(DEFAULT_LOGGER_KEY).log(f"Leaking Nodes ({len(leaking_nodes)}): {leaking_nodes}", msg_type=LogType.EPISODE)
 
         unsatisfied_nodes = [(name, val["satisfied_demand"], val["expected_demand"]) for (name, val) in post_snap['nodes'].items() if val['expected_demand'] > 0.0001 and val['satisfied_demand'] < 0.999]
-        self._log(f"Unsatisfied Nodes ({len(unsatisfied_nodes)}): {unsatisfied_nodes if len(unsatisfied_nodes) < 20 else 'Too many'} ", msg_type=LogType.EPISODE)
-        self._log(f"Demanding nodes ({len(self.demanding_nodes)}): {self.demanding_nodes if len(self.demanding_nodes) < 20 else 'Too many'} ", msg_type=LogType.EPISODE)
+        #State.get(DEFAULT_LOGGER_KEY).log(f"Unsatisfied Nodes ({len(unsatisfied_nodes)}): {unsatisfied_nodes if len(unsatisfied_nodes) < 20 else 'Too many'} ", msg_type=LogType.EPISODE)
+        #State.get(DEFAULT_LOGGER_KEY).log(f"Demanding nodes ({len(self.demanding_nodes)}): {self.demanding_nodes if len(self.demanding_nodes) < 20 else 'Too many'} ", msg_type=LogType.EPISODE)
         for node_name in self.demanding_nodes:
             node = post_snap['nodes'][node_name]
-            self._log(f"  Demand at {node_name}: expected={node['expected_demand']}, satisfied={node['satisfied_demand']}" , msg_type=LogType.EPISODE)
+            #State.get(DEFAULT_LOGGER_KEY).log(f"  Demand at {node_name}: expected={node['expected_demand']}, satisfied={node['satisfied_demand']}" , msg_type=LogType.EPISODE)
 
         frac_closed_edges = self._fraction_closed_edges()        # fraction of closed controllable edges
         frac_wrong_isolated  = self._fraction_wrongly_isolated_junctions()
@@ -475,14 +467,14 @@ class WDNEnv():
 
             if was_running and not now_running:
                 # leak just stopped
-                self._log(f"@@@@ Leak at {leaking_node} has stopped! @@@", msg_type=LogType.EPISODE)
+                #State.get(DEFAULT_LOGGER_KEY).log(f"@@@@ Leak at {leaking_node} has stopped! @@@", msg_type=LogType.EPISODE)
                 print(f"@@@@ Leak at {leaking_node} has stopped! @@@")
                 reward += 5.0
                 self.running_leaks[leaking_node] = False
 
             elif (not was_running) and now_running:
                 # leak just restarted
-                self._log(f"@@@@ Leak at {leaking_node} has started again! @@@", msg_type=LogType.EPISODE)
+                #State.get(DEFAULT_LOGGER_KEY).log(f"@@@@ Leak at {leaking_node} has started again! @@@", msg_type=LogType.EPISODE)
                 print(f"@@@@ Leak at {leaking_node} has started again! @@@")
                 reward -= 7.0
                 self.running_leaks[leaking_node] = True
@@ -490,7 +482,7 @@ class WDNEnv():
         reward = float(reward) / 10.0
 
 
-        self._log(f"Step reward calculation: {reward_str} => Total reward: {reward:.4f}", msg_type=LogType.EPISODE)
+        #State.get(DEFAULT_LOGGER_KEY).log(f"Step reward calculation: {reward_str} => Total reward: {reward:.4f}", msg_type=LogType.EPISODE)
         return reward
 
     def add_random_event(self):
@@ -525,7 +517,7 @@ class WDNEnv():
                     self.demanding_nodes.remove(node_name)
 
     def step(self, action: int) -> EnvInfo:
-        self._log(f"Episode {self.episode_count} Step {self.step_count}: Taking action {action}", msg_type=LogType.EPISODE)
+        #State.get(DEFAULT_LOGGER_KEY).log(f"Episode {self.episode_count} Step {self.step_count}: Taking action {action}", msg_type=LogType.EPISODE)
         temp_last_action = None
 
         prev_snap = self.simulation.extract_snapshot(scale_values=True)
@@ -534,15 +526,16 @@ class WDNEnv():
 
         if action == self.no_op_action:
             #print("No-op action taken, advancing simulation.", file=self.episode_log_file if self.episode_log_file else sys.stdout)
-            self._log("No-op action taken, advancing simulation.", msg_type=LogType.EPISODE)
+            #State.get(DEFAULT_LOGGER_KEY).log("No-op action taken, advancing simulation.", msg_type=LogType.EPISODE)
             # no action taken, just return current state
+            pass
         else:
             u, v = self.agent.valid_edges[action]
             link_name = self.edge_map[(u, v)]
             link = self.simulation._wn.get_link(link_name)
-            self._log(f"Current status: {link_name}->{link.status} (Closed = {LinkStatus.Closed}, open = {LinkStatus.Open}) ", msg_type=LogType.EPISODE)
+            #State.get(DEFAULT_LOGGER_KEY).log(f"Current status: {link_name}->{link.status} (Closed = {LinkStatus.Closed}, open = {LinkStatus.Open}) ", msg_type=LogType.EPISODE)
             is_open = link.status != LinkStatus.Closed # 0=closed, else=open
-            self._log(f"Action: {link_name} {'open' if not is_open else 'close'}", msg_type=LogType.EPISODE)
+            #State.get(DEFAULT_LOGGER_KEY).log(f"Action: {link_name} {'open' if not is_open else 'close'}", msg_type=LogType.EPISODE)
             if is_open:
                 self.simulation.close_pipe(link_name)
                 self.closed_links += 1
@@ -559,7 +552,7 @@ class WDNEnv():
             #import traceback
             #traceback.print_exc()
             print(f"#### Simulation step failed: {e}")
-            self._log(f"Simulation step failed: {e}", msg_type=LogType.EPISODE)
+            #State.get(DEFAULT_LOGGER_KEY).log(f"Simulation step failed: {e}", msg_type=LogType.EPISODE)
             return None
             #self.retries += 1
             #if self.retries < 3:
@@ -591,25 +584,25 @@ class WDNEnv():
         if link_name:
             link = self.simulation._wn.get_link(link_name)
             if link.start_node_name in self.leak_nodes or link.end_node_name in self.leak_nodes:
-                self._log(f"Action affected a leak node ({link.start_node_name} or {link.end_node_name}).", msg_type=LogType.EPISODE)
+                #State.get(DEFAULT_LOGGER_KEY).log(f"Action affected a leak node ({link.start_node_name} or {link.end_node_name}).", msg_type=LogType.EPISODE)
                 if act == 'close':
                     reward += 0.5
                 else:
                     reward -= 1.0
             elif link.start_node_name in self.demanding_nodes or link.end_node_name in self.demanding_nodes:
-                self._log(f"Action affected a demanding node ({link.start_node_name} or {link.end_node_name}).", msg_type=LogType.EPISODE)
+                #State.get(DEFAULT_LOGGER_KEY).log(f"Action affected a demanding node ({link.start_node_name} or {link.end_node_name}).", msg_type=LogType.EPISODE)
                 if act == 'close':
                     reward -= 0.5
                 else:
                     reward += 0.25
             elif link.start_node_name in self.simulation._wn.source_name_list or link.end_node_name in self.simulation._wn.source_name_list:
-                self._log(f"Action affected a source node ({link.start_node_name} or {link.end_node_name}).", msg_type=LogType.EPISODE)
+                #State.get(DEFAULT_LOGGER_KEY).log(f"Action affected a source node ({link.start_node_name} or {link.end_node_name}).", msg_type=LogType.EPISODE)
                 if act == 'close':
                     reward -= 0.5
                 else:
                     reward += 0.25
             else:
-                self._log(f"Action affected a useless node ({link.start_node_name} or {link.end_node_name}).", msg_type=LogType.EPISODE)
+                #State.get(DEFAULT_LOGGER_KEY).log(f"Action affected a useless node ({link.start_node_name} or {link.end_node_name}).", msg_type=LogType.EPISODE)
                 if act == 'close':
                     reward -= 1.0
                 else:
@@ -623,32 +616,32 @@ class WDNEnv():
 
         if not done and self.early_return_counter >= 1: #self.early_return_threshold:
             print("Early return condition met. Ending episode.")
-            self._log(f"Early return condition met (counter={self.early_return_counter}). Ending episode.", msg_type=LogType.EPISODE)
+            #State.get(DEFAULT_LOGGER_KEY).log(f"Early return condition met (counter={self.early_return_counter}). Ending episode.", msg_type=LogType.EPISODE)
             next_state, next_edge_feats, edge_status, global_feats = self.get_observation()
             reward += ((self.total_num_steps - self.step_count) / self.total_num_steps) * 2
 
-            self._log(f"Final reward: {reward}", msg_type=LogType.EPISODE)
+            #State.get(DEFAULT_LOGGER_KEY).log(f"Final reward: {reward}", msg_type=LogType.EPISODE)
             return EnvInfo((next_state, next_edge_feats, edge_status, global_feats), reward, True)
         
         if not done and self.all_sources_stranded_round >= 120:
             print("All sources have been stranded for too long. Ending episode.")
-            self._log(f"All sources have been stranded for {self.all_sources_stranded_round} consecutive rounds. Ending episode.", msg_type=LogType.EPISODE)
+            #State.get(DEFAULT_LOGGER_KEY).log(f"All sources have been stranded for {self.all_sources_stranded_round} consecutive rounds. Ending episode.", msg_type=LogType.EPISODE)
             next_state, next_edge_feats, edge_status, global_feats = self.get_observation()
             reward -= 1
             
-            self._log(f"Final reward: {reward}", msg_type=LogType.EPISODE)
+            #State.get(DEFAULT_LOGGER_KEY).log(f"Final reward: {reward}", msg_type=LogType.EPISODE)
             return EnvInfo((next_state, next_edge_feats, edge_status, global_feats), reward, True)
         
         if not done and self.all_demands_not_satisfied_round >= 120:
             print("All demands have been unsatisfied for too long. Ending episode.")
-            self._log(f"All demands have been unsatisfied for {self.all_demands_not_satisfied_round} consecutive rounds. Ending episode.", msg_type=LogType.EPISODE)
+            #State.get(DEFAULT_LOGGER_KEY).log(f"All demands have been unsatisfied for {self.all_demands_not_satisfied_round} consecutive rounds. Ending episode.", msg_type=LogType.EPISODE)
             next_state, next_edge_feats, edge_status, global_feats = self.get_observation()
             reward -= 1
-            self._log(f"Final reward: {reward}", msg_type=LogType.EPISODE)
+            #State.get(DEFAULT_LOGGER_KEY).log(f"Final reward: {reward}", msg_type=LogType.EPISODE)
             return EnvInfo((next_state, next_edge_feats, edge_status, global_feats), reward, True)
 
         self.step_count += 1
-        self._log(f"End of step {self.episode_count} Step {self.step_count}: Reward: {reward}, Done: {done}", msg_type=LogType.EPISODE)
+        #State.get(DEFAULT_LOGGER_KEY).log(f"End of step {self.episode_count} Step {self.step_count}: Reward: {reward}, Done: {done}", msg_type=LogType.EPISODE)
         return EnvInfo((next_state, next_edge_feats, edge_status, global_feats), reward, done)
 
 '''

@@ -30,6 +30,7 @@ def create_rl_demo_content():
                                     options=[
                                         {"label": "20x20 Branched (Default)", "value": "Dyn-WNTR-GDRL-main/nodes_and_inps/20x20_branched.inp"},
                                         {"label": "10x10 Grid", "value": "Dyn-WNTR-GDRL-main/nodes_and_inps/10x10.inp"},
+                                        {"label": "10x10 Branched", "value": "Dyn-WNTR-GDRL-main/nodes_and_inps/10x10_branched.inp"},
                                         {"label": "5x5 Grid", "value": "Dyn-WNTR-GDRL-main/nodes_and_inps/5x5.inp"},
                                         {"label": "STAR6", "value": "Dyn-WNTR-GDRL-main/nodes_and_inps/STAR6.inp"},
                                         {"label": "NET_2.inp", "value": "Dyn-WNTR-GDRL-main/nodes_and_inps/NET_2.inp"},
@@ -38,7 +39,7 @@ def create_rl_demo_content():
                                         {"label": "L-TOWN Real", "value": "Dyn-WNTR-GDRL-main/nodes_and_inps/L-TOWN_Real.inp"},
                                         {"label": "CSA Base Reduced", "value": "Dyn-WNTR-GDRL-main/nodes_and_inps/CSA_Base_reduced.inp"},
                                     ],
-                                    value="Dyn-WNTR-GDRL-main/nodes_and_inps/20x20_branched.inp"
+                                    value="Dyn-WNTR-GDRL-main/nodes_and_inps/10x10_branched.inp"
                                 )
                             ], width=4),
                             dbc.Col([

@@ -132,7 +132,7 @@ def rl_demo_step(n_intervals, running, state, episode_count, step_count, total_r
                 return [no_update] * 17
 
             # Agent selects action (training=True for exploration mode)
-            action = agent.act(state_arr, edge_feats, edge_status, global_feats, training=True)
+            action = agent.act(state_arr, edge_feats, edge_status, global_feats, training=False)
 
             # Execute step
             info = env.step(action)
@@ -186,9 +186,10 @@ def rl_demo_step(n_intervals, running, state, episode_count, step_count, total_r
             new_step_count = step_count + 1
 
             # Check termination conditions
-            leak_rate = next_global_feats[1] if len(next_global_feats) > 1 else 0
             demand_sat = 1.0 - next_global_feats[0] if len(next_global_feats) > 0 else 1.0
-            wrong_iso = next_global_feats[3] if len(next_global_feats) > 3 else 0
+            wrong_iso = next_global_feats[2] if len(next_global_feats) > 3 else 0
+
+            leak_rate = env._compute_average_leak(env.simulation.extract_snapshot(scale_values=True))
 
             # Handle NaN values
             if leak_rate is None or (isinstance(leak_rate, float) and math.isnan(leak_rate)):
