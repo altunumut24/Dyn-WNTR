@@ -67,7 +67,12 @@ def rl_demo_load_network(n_clicks, network_path):
                 f"[{timestamp}] Nodes: {num_nodes}, Links: {num_links}",
                 f"[{timestamp}] Ready to start demo. Click 'Start' to begin."]
 
-        return True, False, False, dcc.Graph(figure=fig, id='rl-demo-network-graph'), logs
+        return True, False, False, dcc.Graph(
+            figure=fig,
+            id='rl-demo-network-graph',
+            config={"responsive": True, "scrollZoom": True, "displayModeBar": True},
+            style={"height": "750px", "width": "100%"}
+        ), logs
 
     except Exception as e:
         error_msg = f"Error loading network: {str(e)}"

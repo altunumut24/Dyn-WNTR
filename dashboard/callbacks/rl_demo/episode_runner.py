@@ -112,7 +112,12 @@ def rl_demo_step(n_intervals, running, state, episode_count, step_count, total_r
                 None,
                 0,
                 new_logs,
-                dcc.Graph(figure=fig, id='rl-demo-network-graph'),
+                dcc.Graph(
+                    figure=fig,
+                    id='rl-demo-network-graph',
+                    config={"responsive": True, "scrollZoom": True, "displayModeBar": True},
+                    style={"height": "750px", "width": "100%"}
+                ),
                 global_feats.tolist() if hasattr(global_feats, 'tolist') else list(global_feats),
                 str(episode_count + 1),
                 '0',
@@ -233,7 +238,12 @@ def rl_demo_step(n_intervals, running, state, episode_count, step_count, total_r
                 last_action_link,
                 wait_counter,
                 new_logs,
-                dcc.Graph(figure=fig, id='rl-demo-network-graph'),
+                dcc.Graph(
+                    figure=fig,
+                    id='rl-demo-network-graph',
+                    config={"responsive": True, "scrollZoom": True, "displayModeBar": True},
+                    style={"height": "750px", "width": "100%"}
+                ),
                 next_global_feats.tolist() if hasattr(next_global_feats, 'tolist') else list(next_global_feats),
                 str(episode_count),
                 str(new_step_count),

@@ -32,13 +32,13 @@ def create_rl_demo_visualization(wn, leak_nodes, closed_links, demand_nodes, las
             # Determine link color and width
             if link_name == last_action_link:
                 color = 'yellow'
-                width = 6
+                width = 8
             elif closed_links and link_name in closed_links:
                 color = 'orange'
-                width = 4
+                width = 5
             else:
                 color = 'lightgray'
-                width = 2
+                width = 3
 
             fig.add_trace(go.Scatter(
                 x=[x0, x1, None],
@@ -61,15 +61,15 @@ def create_rl_demo_visualization(wn, leak_nodes, closed_links, demand_nodes, las
             # Determine node appearance
             if leak_nodes and name in leak_nodes:
                 node_color.append('red')
-                node_size.append(20)
+                node_size.append(26)
                 node_text.append(f'LEAK: {name}')
             elif demand_nodes and name in demand_nodes:
                 node_color.append('blue')
-                node_size.append(15)
+                node_size.append(20)
                 node_text.append(f'Demand: {name}')
             else:
                 node_color.append('lightblue')
-                node_size.append(10)
+                node_size.append(14)
                 node_text.append(f'Node: {name}')
 
     fig.add_trace(go.Scatter(
@@ -83,7 +83,7 @@ def create_rl_demo_visualization(wn, leak_nodes, closed_links, demand_nodes, las
         ),
         text=[n.split(':')[-1].strip() if ':' in n else '' for n in node_text],
         textposition='top center',
-        textfont=dict(size=8),
+        textfont=dict(size=10),
         hovertext=node_text,
         hoverinfo='text',
         showlegend=False
@@ -92,10 +92,11 @@ def create_rl_demo_visualization(wn, leak_nodes, closed_links, demand_nodes, las
     fig.update_layout(
         showlegend=False,
         hovermode='closest',
-        xaxis=dict(showgrid=False, zeroline=False, showticklabels=False),
-        yaxis=dict(showgrid=False, zeroline=False, showticklabels=False, scaleanchor='x'),
+        xaxis=dict(showgrid=False, zeroline=False, showticklabels=False, autorange=True),
+        yaxis=dict(showgrid=False, zeroline=False, showticklabels=False, autorange=True),
         margin=dict(l=20, r=20, t=20, b=20),
-        height=500,
+        height=750,
+        autosize=True,
         plot_bgcolor='white'
     )
 

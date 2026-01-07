@@ -114,36 +114,48 @@ def create_rl_demo_content():
                 dbc.Card([
                     dbc.CardHeader(html.H5("Network Visualization")),
                     dbc.CardBody([
-                        html.Div(id='rl-demo-network-container', children=[
-                            dbc.Alert("Load a network to begin", color="secondary")
-                        ])
+                        html.Div(
+                            [
+                                html.Div(
+                                    [
+                                        html.Div([
+                                            html.Span("Red", style={"color": "red", "fontWeight": "bold"}),
+                                            html.Span(" Leak Location", className="ms-2")
+                                        ], className="mb-1"),
+                                        html.Div([
+                                            html.Span("Orange", style={"color": "orange", "fontWeight": "bold"}),
+                                            html.Span(" Closed Pipe (Agent)", className="ms-2")
+                                        ], className="mb-1"),
+                                        html.Div([
+                                            html.Span("Blue", style={"color": "blue", "fontWeight": "bold"}),
+                                            html.Span(" Demand Node", className="ms-2")
+                                        ], className="mb-1"),
+                                        html.Div([
+                                            html.Span("*", style={"fontWeight": "bold"}),
+                                            html.Span(" Last Action", className="ms-2")
+                                        ])
+                                    ],
+                                    style={
+                                        "position": "absolute",
+                                        "top": "12px",
+                                        "left": "12px",
+                                        "background": "rgba(255, 255, 255, 0.9)",
+                                        "padding": "8px 10px",
+                                        "borderRadius": "6px",
+                                        "border": "1px solid #e5e7eb",
+                                        "fontSize": "12px",
+                                        "zIndex": 2,
+                                    },
+                                ),
+                                html.Div(id='rl-demo-network-container', children=[
+                                    dbc.Alert("Load a network to begin", color="secondary")
+                                ])
+                            ],
+                            style={"position": "relative", "minHeight": "780px"}
+                        )
                     ])
                 ])
-            ], width=8),
-            dbc.Col([
-                # Legend
-                dbc.Card([
-                    dbc.CardHeader(html.H6("Legend")),
-                    dbc.CardBody([
-                        html.Div([
-                            html.Span("Red", style={"color": "red", "fontWeight": "bold"}),
-                            html.Span(" Leak Location", className="ms-2")
-                        ], className="mb-1"),
-                        html.Div([
-                            html.Span("Orange", style={"color": "orange", "fontWeight": "bold"}),
-                            html.Span(" Closed Pipe (Agent)", className="ms-2")
-                        ], className="mb-1"),
-                        html.Div([
-                            html.Span("Blue", style={"color": "blue", "fontWeight": "bold"}),
-                            html.Span(" Demand Node", className="ms-2")
-                        ], className="mb-1"),
-                        html.Div([
-                            html.Span("*", style={"fontWeight": "bold"}),
-                            html.Span(" Last Action", className="ms-2")
-                        ])
-                    ])
-                ])
-            ], width=4)
+            ], width=12),
         ], className="mb-4"),
 
         # Agent Activity Log
